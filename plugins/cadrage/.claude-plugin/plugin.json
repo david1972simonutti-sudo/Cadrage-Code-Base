@@ -1,0 +1,8 @@
+{
+  "name": "cadrage",
+  "version": "1.0.0",
+  "description": "Socle de qualité personnel : garde-fous données et commandes, contrôle après chaque édition, porte qualité (tests + couverture 100 % du code modifié, 80 % global), skills de démarrage de projet, de tests et de revue.",
+  "author": {
+    "name": "David Simonutti"
+  }
+}

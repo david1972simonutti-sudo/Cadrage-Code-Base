@@ -1,0 +1,31 @@
+{
+  "donnees": {
+    "dossiers": ["~/Donnees-Outils"]
+  },
+  "sources": ["src/**/*.ts", "src/**/*.tsx", "src-tauri/src/**/*.rs"],
+  "tests": [
+    "src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.spec.ts", "src/**/*.spec.tsx",
+    "tests/**/*", "src-tauri/tests/**/*.rs"
+  ],
+  "sans_test_requis": ["src/main.tsx", "src/**/*.d.ts", "src/test/**", "src-tauri/src/main.rs", "src-tauri/src/lib.rs"],
+  "verifications_fichier": {
+    "src/**/*.{ts,tsx}": "{{LINT_FICHIER}}",
+    "src-tauri/**/*.rs": "rustfmt --edition 2021 --check {fichier}"
+  },
+  "commandes_porte": [
+    { "nom": "lint", "commande": "npm run lint" },
+    { "nom": "types", "commande": "npm run typecheck" },
+    { "nom": "tests + couverture (front)", "commande": "npm run test:couverture" },
+    { "nom": "clippy", "commande": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings" },
+    { "nom": "tests + couverture (Rust)", "commande": "cargo llvm-cov --manifest-path src-tauri/Cargo.toml --ignore-filename-regex '(main|lib)\\.rs$' --lcov --output-path coverage/rust.lcov" }
+  ],
+  "couverture": {
+    "lcov": ["coverage/lcov.info", "coverage/rust.lcov"],
+    "exclure": ["src/main.tsx", "src/test/**", "src/**/*.d.ts", "src-tauri/src/main.rs", "src-tauri/src/lib.rs"],
+    "seuil_modifie_lignes": 100,
+    "seuil_modifie_branches": 100,
+    "seuil_global_lignes": 80,
+    "seuil_global_branches": 80
+  },
+  "interdire_reseau": true
+}

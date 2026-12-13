@@ -1,0 +1,7 @@
+{
+  "scripts": {
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "test:couverture": "vitest run --coverage"
+  }
+}

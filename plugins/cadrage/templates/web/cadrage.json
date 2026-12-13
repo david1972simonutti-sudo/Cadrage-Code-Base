@@ -1,0 +1,25 @@
+{
+  "donnees": {
+    "dossiers": ["~/Donnees-Outils"]
+  },
+  "sources": ["src/**/*.ts", "src/**/*.tsx"],
+  "tests": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.spec.ts", "src/**/*.spec.tsx", "tests/**/*"],
+  "sans_test_requis": ["src/main.tsx", "src/**/*.d.ts", "src/test/**"],
+  "verifications_fichier": {
+    "src/**/*.{ts,tsx}": "{{LINT_FICHIER}}"
+  },
+  "commandes_porte": [
+    { "nom": "lint", "commande": "npm run lint" },
+    { "nom": "types", "commande": "npm run typecheck" },
+    { "nom": "tests + couverture", "commande": "npm run test:couverture" }
+  ],
+  "couverture": {
+    "lcov": ["coverage/lcov.info"],
+    "exclure": ["src/main.tsx", "src/test/**", "src/**/*.d.ts"],
+    "seuil_modifie_lignes": 100,
+    "seuil_modifie_branches": 100,
+    "seuil_global_lignes": 80,
+    "seuil_global_branches": 80
+  },
+  "interdire_reseau": false
+}

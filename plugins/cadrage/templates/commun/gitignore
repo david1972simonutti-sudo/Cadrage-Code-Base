@@ -1,0 +1,17 @@
+# --- cadrage ---
+coverage/
+reports/
+.stryker-tmp/
+mutants.out*/
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+CLAUDE.local.md
+# Jamais de vraies données dans le repo
+*.xlsx
+*.xls
+*.numbers
+*.msg
+*.eml
+!fixtures/**

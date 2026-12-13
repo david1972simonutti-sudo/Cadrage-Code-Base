@@ -1,0 +1,25 @@
+# {{NOM}}
+
+{{BUT_EN_UNE_PHRASE}}
+
+## Stack
+{{STACK}}
+
+## Commandes
+- Développement : `{{COMMANDE_DEV}}`
+- Lint : `npm run lint` · Types : `npm run typecheck`
+- Tests : `npm test` · Tests + couverture : `npm run test:couverture`
+{{COMMANDES_RUST}}
+
+## Organisation
+- Logique métier : `src/lib/` (fonctions pures, testées). UI : `src/components/` (affichage seulement).
+{{ORGANISATION_RUST}}
+- Fausses données : `fixtures/`. Vraies données : `{{DOSSIER_DONNEES}}` — **jamais lues par Claude**.
+
+## Règles propres à ce projet
+- {{REGLE_PROJET_1}}
+
+## Qualité
+Les règles générales (conduite, tests, TypeScript, Rust) sont dans `~/.claude/rules/cadrage/`.
+La porte qualité refuse de terminer tant que le code modifié n'est pas couvert à 100 % (lignes et
+branches) et le projet à 80 %. Les seuils sont dans `.claude/cadrage.json` et ne se modifient qu'à la main.
