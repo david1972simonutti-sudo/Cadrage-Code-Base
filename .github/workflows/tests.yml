@@ -1,0 +1,15 @@
+name: Tests des hooks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      # Le python3 du système : sur Mac, celui des Command Line Tools, comme sur un poste.
+      - run: /usr/bin/python3 --version && /usr/bin/python3 -m unittest discover -s tests -v

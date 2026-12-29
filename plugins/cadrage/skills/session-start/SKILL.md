@@ -5,7 +5,7 @@ argument-hint: [domaine] [type]
 allowed-tools: Read, Grep, Glob
 ---
 
-1. Lire `CLAUDE.md`, `.claude/cadrage.json`, puis `todo.md`, `bugs.md` et `decisions.md` dans `.claude/memory/`.
+1. Lire `CLAUDE.md`, `.claude/cadrage.json`, les fichiers de `.claude/rules/` utiles à la tâche, puis `todo.md`, `bugs.md` et `decisions.md` dans `.claude/memory/`.
    Reprendre les références de test déjà notées au lieu de les redemander.
 2. Déterminer le domaine et le type (bug, évolution, audit, refactor) depuis `$ARGUMENTS` ou la demande.
    Demander seulement si c'est introuvable.

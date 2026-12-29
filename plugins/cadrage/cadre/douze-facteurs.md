@@ -10,4 +10,3 @@
 - **Parité** : développement et production aussi proches que possible.
 - **Logs** : flux d'événements sur la sortie standard, sans donnée personnelle.
 - **Administration** : migrations et tâches ponctuelles versionnées, lancées dans le même environnement.
-- Appels externes : délai maximal, réessais espacés, jamais sur une erreur 4xx ; écritures rejouables sans doublon.

@@ -9,9 +9,11 @@ description: Clarifie une demande avant d'écrire du code, sur quatre dimensions
 2. Identifie ce qui manque sur chaque dimension :
    - **Données** : quelles entrées, quels types, quelles valeurs limites (vide, nul, énorme, accents, dates) ?
    - **Comportement** : résultat attendu, erreurs attendues et message affiché.
-   - **Parcours** : qui déclenche, dans quel ordre, que se passe-t-il en cas d'échec au milieu ?
+   - **Parcours** : qui déclenche, dans quel ordre, que se passe-t-il en cas d'échec au milieu ou d'appels simultanés ?
    - **Architecture** : quel module existant étendre plutôt que dupliquer ? Quelle frontière (UI, logique, stockage) ?
 3. Pose **seulement** les questions dont la réponse change le code, en un seul AskUserQuestion (4 max).
    Ce que tu peux trancher toi-même par convention, tranche-le et dis-le.
-4. Écris la liste des **oracles de test** : entrée → sortie attendue, un par comportement et par branche,
-   y compris les erreurs. Fais-la valider. Ces oracles deviennent les premiers tests (skill `ecrire-tests`).
+4. Résume en une spec courte : intention en une phrase, fichiers à modifier, fichiers à ne pas toucher,
+   fonctions existantes réutilisées.
+5. Écris la liste des **oracles de test** : entrée → sortie attendue, un par comportement et par branche,
+   y compris les erreurs. Fais valider la spec et les oracles. Ces oracles deviennent les premiers tests (skill `ecrire-tests`).

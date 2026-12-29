@@ -92,11 +92,11 @@ def main() -> None:
     if rel is not None:
         if lib.ecriture_interdite(rel, config):
             lib.refuser(f"« {rel} » est un chemin interdit en écriture. Propose le changement à l'utilisateur.")
-        if lib.correspond(rel, config.get("chemins_proteges", [])):
+        if lib.correspond(rel, config.get("chemins_proteges", []), protection=True):
             lib.refuser(f"« {rel} » est un chemin protégé de ce projet : ne le modifie pas.")
         # Verrou actif une fois le projet cadré : le démarrage (/cadrage:demarrer-projet)
         # crée et ajuste ces fichiers, puis écrit .claude/cadrage.json en dernier.
-        if cadre and chemin.exists() and lib.correspond(rel, config.get("config_verrouillee", [])):
+        if cadre and chemin.exists() and lib.correspond(rel, config.get("config_verrouillee", []), protection=True):
             lib.refuser(
                 f"« {rel} » est un fichier de cadrage (seuils, hooks, CI). Tu ne le modifies pas : "
                 "propose le changement à l'utilisateur, qui l'applique lui-même s'il est d'accord."

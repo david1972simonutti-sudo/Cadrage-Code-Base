@@ -24,12 +24,5 @@
     "seuil_global_branches": 80
   },
   "interdire_reseau": false,
-  "douze_facteurs": true,
-  "rappels": [
-    {
-      "nom": "Base de données",
-      "mots": ["migration", "table", "colonne", "schéma"],
-      "message": "Lire le schéma réel avant de proposer. Signaler toute opération irréversible."
-    }
-  ]
+  "douze_facteurs": true
 }

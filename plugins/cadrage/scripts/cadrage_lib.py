@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
@@ -80,7 +81,14 @@ CONFIG_PAR_DEFAUT: Dict[str, Any] = {
     "agents_sans_porte": ["cadrage:relecteur", "Explore", "Plan", "claude-code-guide", "statusline-setup"],
     "memoire": {"dossier": ".claude/memory", "auteurs_surveilles": [], "chemins": [".claude/", "docs/"]},
     "compteur": {"seuils": [15, 25, 35]},
-    "rappels": [],
+    "rappels": [
+        {"nom": "Avant de créer", "mots": ["crée", "créer", "ajoute", "ajouter", "nouvelle fonction", "nouveau composant"],
+         "message": "Chercher d'abord si l'équivalent existe déjà. Lancer /cadrage:clarifier si les fichiers ou le "
+                    "résultat attendu ne sont pas précis."},
+        {"nom": "Base de données", "mots": ["migration", "table", "colonne", "schéma"],
+         "message": "Lire le schéma réel avant de proposer, ne jamais deviner une colonne. Signaler toute opération "
+                    "irréversible."},
+    ],
     "push": {"branche": ""},
     "branche_base": None,
     "delai_commande_s": 300,
@@ -161,6 +169,9 @@ _CACHE_RE: Dict[str, "re.Pattern[str]"] = {}
 def _glob_vers_regex(motif: str) -> "re.Pattern[str]":
     if motif in _CACHE_RE:
         return _CACHE_RE[motif]
+    cle = motif
+    if motif.endswith("/"):  # « docs/ » = tout le dossier, comme dans le kit-session
+        motif += "**"
     i, n, morceaux = 0, len(motif), []
     while i < n:
         c = motif[i]
@@ -189,11 +200,19 @@ def _glob_vers_regex(motif: str) -> "re.Pattern[str]":
             morceaux.append(re.escape(c))
             i += 1
     regex = re.compile("^" + "".join(morceaux) + "$")
-    _CACHE_RE[motif] = regex
+    _CACHE_RE[cle] = regex
     return regex
 
 
-def correspond(chemin_relatif: str, motifs: Iterable[str]) -> bool:
+def sans_casse(texte: str) -> str:
+    """Forme commune des noms que macOS confond : majuscules/minuscules et accents composés ou non."""
+    return unicodedata.normalize("NFC", texte).casefold()
+
+
+def correspond(chemin_relatif: str, motifs: Iterable[str], protection: bool = False) -> bool:
+    """protection : compare comme macOS, pour que « .ENV » soit protégé comme « .env »."""
+    if protection:
+        chemin_relatif, motifs = sans_casse(chemin_relatif), [sans_casse(m) for m in motifs]
     chemin = chemin_relatif.replace("\\", "/")
     while chemin.startswith("./"):
         chemin = chemin[2:]
@@ -209,11 +228,17 @@ def relatif(chemin: Path, racine: Path) -> Optional[str]:
 
 
 def est_sous(chemin: Path, dossier: Path) -> bool:
-    try:
-        chemin.relative_to(dossier)
+    """Vrai si `chemin` est `dossier` ou dedans, même atteint par un lien ou une autre casse (macOS)."""
+    parties, base = ([sans_casse(p) for p in x.resolve().parts] for x in (chemin, dossier))
+    if parties[:len(base)] == base:
         return True
-    except ValueError:
-        return False
+    for parent in (chemin, *chemin.parents):  # même dossier sur le disque sous un autre nom
+        try:
+            if parent.samefile(dossier):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def resoudre(chemin_brut: str, racine: Path) -> Path:
@@ -236,10 +261,10 @@ def donnee_versionnee(rel: str, config: Dict[str, Any]) -> bool:
 
 def ecriture_interdite(rel: str, config: Dict[str, Any]) -> bool:
     """Vrai si ce chemin relatif ne doit être ni écrit par Claude, ni poussé par push_controle.sh."""
-    if correspond(rel, config["chemins_toujours_permis"]):
+    if correspond(rel, config["chemins_toujours_permis"], protection=True):
         return False
     autorises = config["chemins_autorises"]
-    return correspond(rel, config["chemins_interdits"]) or bool(autorises and not correspond(rel, autorises))
+    return correspond(rel, config["chemins_interdits"], protection=True) or bool(autorises and not correspond(rel, autorises))
 
 
 # ---------------------------------------------------------------------------

@@ -330,6 +330,7 @@ class Glob(unittest.TestCase):
         self.assertTrue(lib.correspond("a/b/__fixtures__/x.xlsx", ["**/__fixtures__/**"]))
         self.assertFalse(lib.correspond("srcx/b.ts", ["src/**/*.ts"]))
         self.assertTrue(lib.correspond("./fixtures/a.xlsx", ["fixtures/**"]))
+        self.assertTrue(lib.correspond("docs/a/b.md", ["docs/"]))
 
 
 DEPOT = Path(__file__).resolve().parent.parent
@@ -452,6 +453,42 @@ class Verrous(Base):
         self.assertEqual(res.stdout.split(), [".env", "export/clients.csv"])
 
 
+class CommeSurMac(Base):
+    """macOS confond majuscules et minuscules, et son dossier temporaire passe par un lien (/var)."""
+
+    def setUp(self):
+        super().setUp()
+        reel, lien = self.tmp / "reel", self.tmp / "lien"
+        reel.mkdir()
+        for nom in ["projet", "maison"]:
+            shutil.move(str(self.tmp / nom), str(reel / nom))
+        lien.symlink_to(reel)
+        self.racine, self.maison = lien / "projet", lien / "maison"
+
+    def verdict(self, script, outil, **params):
+        return decision(lancer(script, {"tool_name": outil, "tool_input": params}, self.racine)[1])
+
+    def test_dossier_de_donnees(self):
+        reel = self.tmp / "reel" / "maison" / "Donnees-Outils" / "clients.csv"
+        for chemin in ["~/Donnees-Outils/clients.csv", "~/donnees-outils/clients.csv", str(reel),
+                       str(self.maison / "DONNEES-OUTILS" / "clients.csv")]:
+            self.assertEqual(self.verdict("garde_donnees.py", "Read", file_path=chemin), "ask", chemin)
+            self.assertEqual(self.verdict("garde_donnees.py", "Bash", command=f"cat {chemin}"), "deny", chemin)
+        self.assertIsNone(self.verdict("garde_donnees.py", "Read", file_path="~/Donnees-Outils-notes/a.md"))
+
+    def test_accents_composes_ou_non(self):
+        self.config(donnees={"dossiers": ["~/Donn\u00e9es"]})
+        self.assertEqual(self.verdict("garde_donnees.py", "Read", file_path="~/Donne\u0301es/a.txt"), "ask")
+
+    def test_socle_env_et_reglages(self):
+        self.config()
+        for chemin in [self.maison / ".claude" / "Plugins" / "x.py", self.racine / ".ENV",
+                       self.tmp / "reel" / "maison" / ".claude" / "plugins" / "x.py"]:
+            self.assertEqual(self.verdict("garde_ecriture.py", "Write", file_path=str(chemin), content="x"), "deny")
+        for commande in ["cat .ENV", "rm -r ~/.Claude/plugins/cache", "sed -i s/1/2/ .claude/CADRAGE.json"]:
+            self.assertEqual(self.verdict("garde_bash.py", "Bash", command=commande), "deny", commande)
+
+
 class Cadre(Base):
     def debut(self, **entree):
         _, s, _ = lancer("cadre_debut.py", entree, self.racine)
@@ -517,7 +554,33 @@ class Preuves(Base):
         self.assertIsNone(self.reponse("Voilà.", hook_event_name="SubagentStop", agent_type="Explore"))
 
 
+class CheckEnv(Base):
+    def lancer(self, **env):
+        return subprocess.run([sys.executable, str(SCRIPTS / "verifier.py"), "--session", "a", "--etat",
+                               str(self.tmp / "data")], capture_output=True, text=True, cwd=self.racine,
+                              env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.racine), HOME=str(self.maison), **env))
+
+    def test_protections_actives(self):
+        self.config()
+        lancer("compteur.py", {"session_id": "a"}, self.racine, {"CLAUDE_PLUGIN_DATA": str(self.tmp / "data")})
+        res = self.lancer()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        for attendu in ["Réglages du projet | bloqué | OK", "Projet cadré : oui", "Échanges dans ce chat : 1"]:
+            self.assertIn(attendu, res.stdout)
+
+    def test_protection_absente_signalee(self):
+        self.config(chemins_interdits=[])
+        res = self.lancer()
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("Fichier .env | laissé passer | ÉCHEC", res.stdout)
+
+
 class RappelsEtCompteur(Base):
+    def test_rappels_du_kit_par_defaut(self):
+        texte = lancer("rappels.py", {"prompt": "Ajoute une colonne"}, self.racine)[1]["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Avant de créer", texte)
+        self.assertIn("Base de données", texte)
+
     def test_rappel(self):
         self.config(rappels=[{"nom": "Base", "mots": ["table"], "message": "Lire le schéma"}])
         self.assertIn("Lire le schéma", lancer("rappels.py", {"prompt": "Ajoute une table"}, self.racine)[1]

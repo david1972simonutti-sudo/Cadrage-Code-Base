@@ -1,6 +1,6 @@
 {
   "name": "cadrage",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Cadre global au-dessus des personae : sources vérifiées, garde-fous données, commandes et push, preuves, duplication, porte qualité (tests et couverture), skills de projet et de session.",
   "author": {
     "name": "David Simonutti"

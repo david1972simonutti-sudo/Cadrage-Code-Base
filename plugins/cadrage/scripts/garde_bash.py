@@ -55,7 +55,7 @@ REGLES_PROJET_CADRE: List[Tuple[str, str]] = [
 
 def probleme(commande: str, cadre: bool = False) -> str:
     for motif, raison in REGLES + (REGLES_PROJET_CADRE if cadre else []):
-        if re.search(motif, commande):
+        if re.search(motif, commande, flags=re.IGNORECASE):  # macOS confond .env et .ENV
             return raison
     return ""
 
