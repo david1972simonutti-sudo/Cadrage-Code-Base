@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hook Stop — porte qualité : Claude ne termine pas tant que le code modifié
+"""Hooks Stop et SubagentStop — porte qualité : Claude ne termine pas tant que le code modifié
 n'est pas vérifié.
 
 Ne s'active que dans un projet cadré (.claude/cadrage.json présent), dans un
@@ -7,11 +7,13 @@ dépôt git, et seulement si des fichiers sources ont changé depuis la base
 (la branche amont si elle existe, sinon le dernier commit).
 
 Contrôles, dans l'ordre :
-  1. aucun accès réseau dans le code modifié (si interdire_reseau) ;
-  2. chaque fichier source modifié a son test ;
-  3. les commandes de `commandes_porte` passent (lint, types, tests + couverture) ;
-  4. couverture du code modifié ≥ seuils (100 % lignes et branches par défaut) ;
-  5. couverture globale ≥ seuils (80 % par défaut).
+  1. aucun fichier .env ni export de données versionné ; dépendances ajoutées existantes ; verrouillage présent (douze_facteurs) ;
+  2. aucun accès réseau dans le code modifié (si interdire_reseau) ;
+  3. aucun bloc copié à l'identique (duplication_lignes) ;
+  4. chaque fichier source modifié a son test ;
+  5. les commandes de `commandes_porte` passent (lint, types, tests + couverture) ;
+  6. couverture du code modifié ≥ seuils (100 % lignes et branches par défaut) ;
+  7. couverture globale ≥ seuils (80 % par défaut).
 
 Si un contrôle échoue, la porte bloque l'arrêt et donne à Claude la liste
 exacte à corriger. Si le même échec revient trois fois de suite, elle laisse
@@ -26,12 +28,13 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cadrage_lib as lib  # noqa: E402
+import dependances  # noqa: E402
+import duplication  # noqa: E402
 
 ARBRE_VIDE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 LIGNES_SORTIE = 60
@@ -46,6 +49,10 @@ RESEAU = [
     (r"\b(?:TcpStream|UdpSocket)\b", "socket"), (r"\btungstenite\b", "websocket"),
 ]
 MANIFESTES = {"package.json", "src-tauri/Cargo.toml"}
+VERROUS = {
+    "package.json": ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"],
+    "Cargo.toml": ["Cargo.lock"],
+}
 
 
 # --------------------------------------------------------------------- git
@@ -176,6 +183,38 @@ def controle_reseau(racine: Path, fichiers: List[str]) -> List[str]:
     return problemes
 
 
+def controle_fichiers_versionnes(racine: Path, config: Dict[str, Any], modifies: Set[str]) -> List[str]:
+    _, suivis = git(racine, "ls-files")
+    return [f"- {r} : à retirer du dépôt (git rm --cached) ; s'il contient des secrets ou des données, préviens l'utilisateur"
+            for r in suivis.splitlines()
+            if (lib.donnee_versionnee(r, config) and r in modifies) or lib.correspond(r, ["**/.env", "**/.env.*"]) and not lib.correspond(r, config["chemins_toujours_permis"])]
+
+
+def controle_verrous(racine: Path, modifies: Set[str]) -> List[str]:
+    """Facteur II : un manifeste modifié est accompagné de son fichier de verrouillage."""
+    problemes = []
+    for rel in sorted(modifies):
+        verrous = VERROUS.get(Path(rel).name)
+        dossiers = [(racine / rel).parent, racine]
+        if verrous and not any((d / v).is_file() for d in dossiers for v in verrous):
+            problemes.append(f"- {rel} : aucun fichier de verrouillage ({', '.join(verrous[:3])})")
+    return problemes
+
+
+def controle_dependances(racine: Path, base: str, modifies: Set[str],
+                         config: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    introuvables: List[str] = []
+    inconnues: List[str] = []
+    for rel in sorted(modifies):
+        if dependances.registre(rel)[0]:
+            _, avant = git(racine, "show", f"{base}:{rel}")
+            apres = (racine / rel).read_text(encoding="utf-8", errors="replace")
+            non, inconnu = dependances.verifier(rel, avant, apres, config)
+            introuvables += non
+            inconnues += inconnu
+    return introuvables, inconnues
+
+
 def controle_tests_presents(racine: Path, config: Dict[str, Any], sources: List[str]) -> List[str]:
     tests = [r for r in tous_les_fichiers(racine) if lib.correspond(r, config["tests"])]
     noms_tests = [Path(t).name for t in tests]
@@ -281,9 +320,7 @@ def controle_couverture(racine: Path, base: str, config: Dict[str, Any],
 
 # -------------------------------------------------------------- répétitions
 def fichier_etat(session: str) -> Path:
-    dossier = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or tempfile.gettempdir()) / "cadrage-porte"
-    dossier.mkdir(parents=True, exist_ok=True)
-    return dossier / f"{re.sub(r'[^A-Za-z0-9_-]', '_', session or 'sans-session')}.json"
+    return lib.dossier_etat("cadrage-porte") / f"{lib.nom_sur(session)}.json"
 
 
 def repetitions(session: str, rapport: str, relance: bool) -> int:
@@ -306,16 +343,33 @@ def effacer_etat(session: str) -> None:
 
 
 # --------------------------------------------------------------------- main
-def evaluer(racine: Path, config: Dict[str, Any]) -> List[Tuple[str, List[str]]]:
+def evaluer(racine: Path, config: Dict[str, Any], avis: List[str]) -> List[Tuple[str, List[str]]]:
     base = reference_base(racine, config)
     modifies, nouveaux = fichiers_modifies(racine, base)
     tous = modifies | nouveaux
     est_test = lambda r: lib.correspond(r, config["tests"])  # noqa: E731
     sources = sorted(r for r in tous if lib.correspond(r, config["sources"]) and not est_test(r))
-    if not sources and not any(lib.correspond(r, config["tests"]) for r in tous):
-        return []
-
     sections: List[Tuple[str, List[str]]] = []
+
+    def ajouter(titre: str, problemes: List[str]) -> None:
+        if problemes:
+            sections.append((titre, problemes))
+
+    ajouter("Secrets ou données dans le dépôt", controle_fichiers_versionnes(racine, config, tous))
+    introuvables, inconnues = controle_dependances(racine, base, tous, config)
+    ajouter("Dépendances introuvables (nom inventé ?)", introuvables)
+    if inconnues:
+        avis.append("dépendances non vérifiées (registre injoignable ou trop d'ajouts) :\n" + "\n".join(inconnues))
+    if config["douze_facteurs"]:
+        ajouter("Twelve-Factor II : dépendances non verrouillées", controle_verrous(racine, tous))
+    if not sources and not any(lib.correspond(r, config["tests"]) for r in tous):
+        return sections
+
+    if config["duplication_lignes"]:
+        existantes = [r for r in tous_les_fichiers(racine) if lib.correspond(r, config["sources"]) and not est_test(r)]
+        ajouts = {r: lignes_ajoutees(racine, base, r, r in nouveaux) for r in sources}
+        ajouter("Code dupliqué : mutualise-le dans une fonction ou un module commun",
+                duplication.chercher(racine, existantes, ajouts, int(config["duplication_lignes"])))
     if config.get("interdire_reseau"):
         a_scanner = sources + sorted(r for r in tous if r in MANIFESTES)
         reseau = controle_reseau(racine, a_scanner)
@@ -343,10 +397,16 @@ def main() -> None:
     if not cadre or git(racine, "rev-parse", "--is-inside-work-tree")[0] != 0:
         sys.exit(0)
 
-    session = str(entree.get("session_id", ""))
-    sections = evaluer(racine, config)
+    if entree.get("hook_event_name") == "SubagentStop" and entree.get("agent_type") in config["agents_sans_porte"]:
+        sys.exit(0)
+
+    session = str(entree.get("session_id", "")) + str(entree.get("agent_id") or "")
+    avis: List[str] = []
+    sections = evaluer(racine, config, avis)
     if not sections:
         effacer_etat(session)
+        if avis:
+            lib.avertir("\n".join(avis))
         sys.exit(0)
 
     rapport = "\n\n".join(f"## {titre}\n" + "\n".join(lignes) for titre, lignes in sections)

@@ -1,9 +1,3 @@
----
-paths:
-  - "src/**/*.ts"
-  - "src/**/*.tsx"
----
-
 # TypeScript et React
 
 - `strict` activé ; pas de `any` (utilise `unknown` puis réduis le type), pas de `@ts-ignore`.

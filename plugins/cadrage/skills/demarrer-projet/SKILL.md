@@ -1,6 +1,6 @@
 ---
 name: demarrer-projet
-description: Crée un nouveau projet cadré (app web React/TS ou app Mac Tauri 2) avec questionnaire, règles, hooks qualité, configuration de couverture, fausses données et CI. Utiliser quand l'utilisateur veut démarrer, initialiser ou cadrer un projet, ou ajouter le cadrage à un projet existant.
+description: Crée un nouveau projet cadré (app web React/TS, app Mac Tauri 2 ou dépôt documentaire) avec questionnaire, règles, hooks qualité, configuration de couverture, fausses données et CI. Utiliser quand l'utilisateur veut démarrer, initialiser ou cadrer un projet, ou ajouter le cadrage à un projet existant.
 ---
 
 # Démarrer un projet cadré
@@ -12,11 +12,12 @@ fait sans l'avoir vérifié en lançant la commande.
 ## 1. Questionnaire (AskUserQuestion, une seule fois, avant d'écrire quoi que ce soit)
 
 Pose ces questions en un seul appel ; ne repose pas une question dont la réponse est déjà dans la conversation :
-1. **Type** : app Mac de bureau (Tauri 2, recommandé pour les outils de poste) · app web (React/TS, Vite) · cadrer un projet existant.
+1. **Type** : app Mac de bureau (Tauri 2, recommandé pour les outils de poste) · app web (React/TS, Vite) · dépôt documentaire · cadrer un projet existant.
 2. **Nom et but** du projet, en une phrase (sert au `CLAUDE.md`).
 3. **Données** : l'outil manipule-t-il de vraies données (clients, pipeline, mails) ? Si oui, dans quel dossier
    du Mac (défaut `~/Donnees-Outils/<nom-du-projet>`) ? Ces données ne doivent jamais être lues par toi.
-4. **Spécificités** (multi-choix) : backend Supabase (web seulement) · chemins à ne jamais modifier · aucune.
+4. **Spécificités** (multi-choix) : backend Supabase (web seulement) · personae métier (sales, support…) ·
+   chemins à ne jamais modifier · aucune.
 
 Puis demande, en texte, une description de la **structure** des données réelles (colonnes, types, exemples
 inventés) : c'est avec elle que tu fabriqueras les fausses données.
@@ -28,6 +29,7 @@ inventés) : c'est avec elle que tu fabriqueras les fausses données.
 - **Web** : `npm create vite@latest <nom> -- --template react-ts`.
 - **Tauri** : lance d'abord `npm create tauri-app@latest -- --help` pour connaître les options de la version
   installée, puis crée le projet avec le gabarit React + TypeScript et npm, sans mode interactif.
+- **Documentaire** : aucun squelette ni outillage de code ; passe l'étape 3 et utilise `templates/documentaire/`.
 - **Projet existant** : ne crée rien, lis `package.json`, la structure et les tests existants, et adapte
   les étapes suivantes au lieu d'écraser.
 - `git init` si besoin.
@@ -58,6 +60,9 @@ Copie et remplis (remplace chaque `{{…}}`, ne laisse aucun marqueur) :
 - `templates/commun/fixtures-README.md` → `fixtures/README.md`, puis crée 1 à 3 fichiers de **fausses**
   données qui suivent la structure décrite (noms, montants et adresses inventés) ;
 - `templates/<stack>/ci.yml` → `.github/workflows/ci.yml` ;
+- `templates/commun/memory/` → `.claude/memory/`, sans écraser un fichier existant ;
+- **personae** : un fichier par métier dans `.claude/agents/<nom>.md`, avec sa mission, ses limites et ses
+  sources. N'y recopie aucune règle du cadre : le plugin les donne déjà à chaque persona ;
 - crée le dossier de vraies données (`mkdir -p`) sans jamais y écrire ni y lire.
 
 **En dernier**, copie `templates/<stack>/cadrage.json` → `.claude/cadrage.json` et renseigne

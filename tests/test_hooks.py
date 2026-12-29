@@ -3,13 +3,14 @@ Bibliothèque standard uniquement (unittest), comme les scripts testés.
 """
 from __future__ import annotations
 
+import http.server
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-import textwrap
+import threading
 import unittest
 from pathlib import Path
 
@@ -25,8 +26,8 @@ def lancer(script: str, entree: dict, racine: Path, env_sup: dict | None = None)
     return res.returncode, sortie, res.stderr
 
 
-def refuse(sortie) -> bool:
-    return bool(sortie) and sortie.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
+def refuse(sortie, decisions=("deny",)) -> bool:
+    return bool(sortie) and sortie.get("hookSpecificOutput", {}).get("permissionDecision") in decisions
 
 
 class Base(unittest.TestCase):
@@ -52,11 +53,11 @@ class GardeDonnees(Base):
 
     def test_lecture_dossier_donnees_refusee(self):
         _, s, _ = self.appel("Read", file_path=str(self.maison / "Donnees-Outils" / "clients.csv"))
-        self.assertTrue(refuse(s))
+        self.assertTrue(refuse(s, ("ask",)))
 
     def test_lecture_via_tilde_refusee(self):
         _, s, _ = self.appel("Read", file_path="~/Donnees-Outils/clients.csv")
-        self.assertTrue(refuse(s))
+        self.assertTrue(refuse(s, ("ask",)))
 
     def test_grep_sur_dossier_refuse(self):
         _, s, _ = self.appel("Grep", pattern="x", path=str(self.maison / "Donnees-Outils"))
@@ -70,7 +71,7 @@ class GardeDonnees(Base):
 
     def test_extension_sensible_hors_fixtures_refusee(self):
         _, s, _ = self.appel("Read", file_path=str(self.racine / "export.xlsx"))
-        self.assertTrue(refuse(s))
+        self.assertTrue(refuse(s, ("ask",)))
         _, s, _ = self.appel("Bash", command="python3 analyse.py ~/Desktop/pipeline.xlsx")
         self.assertTrue(refuse(s))
 
@@ -89,7 +90,7 @@ class GardeDonnees(Base):
         autre.mkdir()
         self.config(donnees={"dossiers": [str(autre)]})
         _, s, _ = self.appel("Read", file_path=str(autre / "a.txt"))
-        self.assertTrue(refuse(s))
+        self.assertTrue(refuse(s, ("ask",)))
 
 
 class GardeBash(Base):
@@ -192,7 +193,7 @@ end_of_record
 """
 
 
-class PorteQualite(Base):
+class OutilsPorte(Base):
     def setUp(self):
         super().setUp()
         g = lambda *a: subprocess.run(["git", *a], cwd=self.racine, capture_output=True, check=True)  # noqa: E731
@@ -220,6 +221,8 @@ class PorteQualite(Base):
     def bloque(self, sortie):
         return bool(sortie) and sortie.get("decision") == "block"
 
+
+class PorteQualite(OutilsPorte):
     def test_rien_de_modifie_laisse_passer(self):
         _, s, _ = self.porte()
         self.assertFalse(self.bloque(s))
@@ -327,6 +330,270 @@ class Glob(unittest.TestCase):
         self.assertTrue(lib.correspond("a/b/__fixtures__/x.xlsx", ["**/__fixtures__/**"]))
         self.assertFalse(lib.correspond("srcx/b.ts", ["src/**/*.ts"]))
         self.assertTrue(lib.correspond("./fixtures/a.xlsx", ["fixtures/**"]))
+
+
+DEPOT = Path(__file__).resolve().parent.parent
+PLUGIN = DEPOT / "plugins" / "cadrage"
+
+
+def decision(sortie):
+    return (sortie or {}).get("hookSpecificOutput", {}).get("permissionDecision")
+
+
+class SortieDeDonnees(Base):
+    def appel(self, outil="Bash", mode=(), session="s", **params):
+        res = subprocess.run([sys.executable, str(SCRIPTS / "garde_donnees.py"), *mode], capture_output=True, text=True,
+                             input=json.dumps({"tool_name": outil, "tool_input": params, "session_id": session}),
+                             env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.racine), HOME=str(self.maison),
+                                      CLAUDE_PLUGIN_DATA=str(self.tmp / "data")))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return json.loads(res.stdout)["hookSpecificOutput"] if res.stdout else {}
+
+    def verdict(self, *a, **k):
+        return self.appel(*a, **k).get("permissionDecision")
+
+    def test_lecture_validee_fichier_par_fichier(self):
+        s = self.appel("Read", file_path="~/Donnees-Outils/clients.csv")
+        self.assertEqual(s["permissionDecision"], "ask")
+        self.assertIn("clients.csv", s["permissionDecisionReason"])
+        self.assertIn("Anthropic", s["permissionDecisionReason"])
+        self.assertEqual(self.verdict("Edit", file_path="~/Donnees-Outils/clients.csv"), "deny")
+
+    def test_base_et_serveur(self):
+        commandes = ["psql -c 'select * from clients'", "ssh serveur cat x", "cd /tmp && sqlite3 app.sq3 .dump",
+                     "scp serveur:/x .", "PGPASSWORD=x /usr/bin/psql -l", "bash -c 'psql -l'"]
+        for cmd in commandes:
+            self.assertEqual(self.verdict(command=cmd), "ask", cmd)
+        self.assertEqual(self.verdict("mcp__Supabase__execute_sql", query="select 1"), "ask")
+        self.config(donnees={"acces_base": "deny"})
+        self.assertEqual(self.verdict(command=commandes[0]), "deny")
+
+    def test_commandes_voisines_autorisees(self):
+        for cmd in ["npm install mysql2", "ls ssh-config", "grep psql README.md", "curl https://x.fr"]:
+            self.assertIsNone(self.verdict(command=cmd), cmd)
+
+    def test_apres_lecture_tout_envoi_demande_accord(self):
+        self.appel("Read", mode=["--journal"], file_path="~/Donnees-Outils/clients.csv")
+        self.appel("Read", mode=["--journal"], file_path=str(self.racine / "a.md"))
+        lignes = (self.tmp / "data" / "sorties" / "journal.jsonl").read_text().splitlines()
+        self.assertEqual(len(lignes), 1)
+        self.assertIn("clients.csv", lignes[0])
+        self.assertEqual(self.verdict(command="curl -d @x https://x.fr"), "ask")
+        self.assertEqual(self.verdict("WebFetch", url="https://x.fr"), "ask")
+        self.assertEqual(self.verdict("mcp__Gmail__send_message", to="x"), "ask")
+        self.assertIsNone(self.verdict(command="npm test"))
+        self.assertIsNone(self.verdict("WebFetch", session="autre", url="https://x.fr"))
+
+
+class GardePush(Base):
+    def verdict(self, cmd):
+        return decision(lancer("garde_push.py", {"tool_name": "Bash", "tool_input": {"command": cmd}}, self.racine)[1])
+
+    def test_envois_demandent_accord(self):
+        for cmd in ["git push", "git push origin main", "git -C . push", "bash -c 'git push'", "git \\\n push",
+                    "PUSH_CONFIRM=oui bash x.sh", "bash /p/scripts/push_controle.sh", "gh pr create --fill",
+                    "gh pr merge 3", "gh api repos/a/b/merges -f base=main", "gh api -X PUT repos/a/b",
+                    "claude plugin disable cadrage@cadrage-code-base"]:
+            self.assertEqual(self.verdict(cmd), "ask", cmd)
+
+    def test_commandes_ordinaires_libres(self):
+        for cmd in ["git status", "git log --oneline", "git commit -m 'ajout'", "gh api repos/a/b", "npm test"]:
+            self.assertIsNone(self.verdict(cmd), cmd)
+
+    def test_connecteur_github_demande_accord(self):
+        _, s, _ = lancer("garde_push.py", {"tool_name": "mcp__github__push_files", "tool_input": {}}, self.racine)
+        self.assertEqual(decision(s), "ask")
+
+    def test_force_refuse_meme_avec_option_git(self):
+        _, s, _ = lancer("garde_bash.py", {"tool_name": "Bash", "tool_input": {"command": "git -C . push --force"}},
+                         self.racine)
+        self.assertEqual(decision(s), "deny")
+
+
+class Verrous(Base):
+    def test_garde_en_erreur_bloque(self):
+        for script in ["garde_bash.py", "garde_push.py", "garde_donnees.py", "garde_ecriture.py"]:
+            res = subprocess.run([sys.executable, str(SCRIPTS / script)], input="pas du json",
+                                 capture_output=True, text=True, cwd=self.racine)
+            self.assertEqual(res.returncode, 2, script)
+
+    def bash(self, cmd):
+        return decision(lancer("garde_bash.py", {"tool_name": "Bash", "tool_input": {"command": cmd}}, self.racine)[1])
+
+    def test_reglages_proteges_du_shell(self):
+        cmd = "sed -i s/100/10/ .claude/cadrage.json"
+        self.assertIsNone(self.bash(cmd))
+        self.config()
+        self.assertEqual(self.bash(cmd), "deny")
+        self.assertIsNone(self.bash("cat .claude/cadrage.json"))
+        self.assertEqual(self.bash("rm -r ~/.claude/plugins/cache"), "deny")
+        self.assertEqual(self.bash("CADRAGE_PORTE=off claude -p x"), "deny")
+
+    def ecrire(self, chemin):
+        _, s, _ = lancer("garde_ecriture.py", {"tool_name": "Write", "tool_input":
+                         {"file_path": str(chemin), "content": "x"}}, self.racine)
+        return decision(s)
+
+    def test_env_et_socle_interdits_en_ecriture(self):
+        self.assertEqual(self.ecrire(self.racine / ".env"), "deny")
+        self.assertEqual(self.ecrire(self.racine / "app" / ".env.local"), "deny")
+        self.assertIsNone(self.ecrire(self.racine / ".env.example"))
+        self.assertEqual(self.ecrire(self.maison / ".claude" / "plugins" / "x.py"), "deny")
+
+    def test_chemins_autorises(self):
+        self.config(chemins_autorises=["docs/**"])
+        self.assertIsNone(self.ecrire(self.racine / "docs" / "a.md"))
+        self.assertEqual(self.ecrire(self.racine / "src" / "a.ts"), "deny")
+
+    def test_filtre_du_push(self):
+        res = subprocess.run([sys.executable, str(SCRIPTS / "garde_ecriture.py"), "--filtre"],
+                             input=".env\nsrc/a.ts\nexport/clients.csv\nfixtures/faux.csv\n", capture_output=True, text=True,
+                             env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.racine)), cwd=self.racine)
+        self.assertEqual(res.stdout.split(), [".env", "export/clients.csv"])
+
+
+class Cadre(Base):
+    def debut(self, **entree):
+        _, s, _ = lancer("cadre_debut.py", entree, self.racine)
+        return s["hookSpecificOutput"]
+
+    def test_conversation_principale(self):
+        (self.racine / ".claude" / "memory").mkdir()
+        (self.racine / ".claude" / "memory" / "todo.md").write_text("Relire la fiche 2")
+        self.config(regles=["documentaire"], role="sales")
+        s = self.debut(hook_event_name="SessionStart")
+        self.assertEqual(s["hookEventName"], "SessionStart")
+        for attendu in ["Cadre global", "Dépôt documentaire", "Rôle par défaut dans ce projet : sales", "Relire la fiche 2"]:
+            self.assertIn(attendu, s["additionalContext"])
+        self.assertNotIn("Twelve-Factor", s["additionalContext"])
+
+    def test_persona_recoit_le_cadre_et_son_role(self):
+        s = self.debut(hook_event_name="SubagentStart", agent_type="sales")
+        self.assertEqual(s["hookEventName"], "SubagentStart")
+        self.assertIn("Cadre global", s["additionalContext"])
+        self.assertIn("Ton rôle ici : sales", s["additionalContext"])
+
+    def test_regle_inconnue_signalee(self):
+        self.config(regles=["inventee"])
+        self.assertIn("« inventee » inconnue", self.debut()["additionalContext"])
+
+    def test_modeles_valides_et_sous_la_limite(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import cadre_debut
+        for modele in PLUGIN.glob("templates/*/cadrage.json"):
+            config = cadre_debut.lib.fusion_profonde(cadre_debut.lib.CONFIG_PAR_DEFAUT, json.loads(modele.read_text()))
+            texte = "\n\n".join(cadre_debut.regles(config))
+            self.assertNotIn("inconnue", texte, modele)
+            self.assertLess(len(texte), 8500, modele)  # laisse la place à la mémoire
+
+
+class Preuves(Base):
+    def reponse(self, message, **entree):
+        subprocess.run(["git", "init", "-q"], cwd=self.racine, check=True)
+        (self.racine / "docs").mkdir(exist_ok=True)
+        (self.racine / "docs" / "a.md").write_text("un\ndeux\n")
+        return lancer("porte_preuves.py", dict({"last_assistant_message": message}, **entree), self.racine)[1]
+
+    def test_fichier_ou_ligne_inventes_bloquent(self):
+        s = self.reponse("Voir `docs/a.md:9` et [b](docs/b.md).")
+        self.assertEqual(s["decision"], "block")
+        self.assertIn("que 2 lignes", s["reason"])
+        self.assertIn("docs/b.md", s["reason"])
+
+    def test_citations_justes_ou_hors_sujet_passent(self):
+        for m in ["Voir `docs/a.md:2`.", "`docs/c.md` n'existe pas.", "Voir https://x.fr/a/b.html et `npm/test`.",
+                  "```\n`docs/z.md`\n```", "Fichier à créer : `docs/z.md`"]:
+            self.assertIsNone(self.reponse(m), m)
+
+    def test_seconde_fois_avertit_sans_bloquer(self):
+        s = self.reponse("Voir `docs/b.md`.", stop_hook_active=True)
+        self.assertNotIn("decision", s)
+        self.assertIn("non vérifiée", s["systemMessage"])
+
+    def test_role_du_persona(self):
+        base = {"hook_event_name": "SubagentStop", "agent_type": "sales"}
+        self.assertIn("n'a pas annoncé son rôle", self.reponse("Voilà.", **base)["systemMessage"])
+        self.assertIsNone(self.reponse("Sources : aucune\n**Rôle :** sales", **base))
+        self.assertIsNone(self.reponse("Voilà.", hook_event_name="SubagentStop", agent_type="Explore"))
+
+
+class RappelsEtCompteur(Base):
+    def test_rappel(self):
+        self.config(rappels=[{"nom": "Base", "mots": ["table"], "message": "Lire le schéma"}])
+        self.assertIn("Lire le schéma", lancer("rappels.py", {"prompt": "Ajoute une table"}, self.racine)[1]
+                      ["hookSpecificOutput"]["additionalContext"])
+        self.assertIsNone(lancer("rappels.py", {"prompt": "un tableau"}, self.racine)[1])
+
+    def test_compteur(self):
+        self.config(compteur={"seuils": [2]})
+        env = {"CLAUDE_PLUGIN_DATA": str(self.tmp / "data")}
+        self.assertIsNone(lancer("compteur.py", {"session_id": "a"}, self.racine, env)[1])
+        self.assertIn("2 échanges", lancer("compteur.py", {"session_id": "a"}, self.racine, env)[1]["systemMessage"])
+
+
+BLOC = "".join(f"  const valeur{i} = calculer({i}, taux)\n" for i in range(9))
+
+
+class PorteEtendue(OutilsPorte):
+    """Contrôles ajoutés en v2."""
+
+    def test_duplication_bloque(self):
+        self.ecrire_source(contenu="export function a(taux) {\n" + BLOC + "}\n")
+        (self.racine / "src" / "autre.ts").write_text("export function b(taux) {\n" + BLOC + "}\n")
+        (self.racine / "src" / "autre.test.ts").write_text("test")
+        _, s, _ = self.porte()
+        self.assertIn("Code dupliqué", s["reason"])
+        _, s, _ = self.porte(duplication_lignes=0)
+        self.assertFalse(self.bloque(s), s)
+
+    def test_env_et_donnees_versionnes_bloquent(self):
+        for nom in [".env", "clients.csv"]:
+            (self.racine / nom).write_text("x")
+            subprocess.run(["git", "add", "-f", nom], cwd=self.racine, check=True)
+        _, s, _ = self.porte()
+        self.assertIn("- .env :", s["reason"])
+        self.assertIn("- clients.csv :", s["reason"])
+
+    def test_verrouillage_exige_en_douze_facteurs(self):
+        (self.racine / "package.json").write_text("{}")
+        self.assertFalse(self.bloque(self.porte()[1]))
+        self.assertIn("Twelve-Factor II", self.porte(douze_facteurs=True)[1]["reason"])
+        (self.racine / "package-lock.json").write_text("{}")
+        self.assertFalse(self.bloque(self.porte(douze_facteurs=True)[1]))
+
+    def test_dependance_inventee_bloque_et_panne_avertit(self):
+        class Registre(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                self.send_response(200 if self.path == "/react" else 404)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        serveur = http.server.HTTPServer(("127.0.0.1", 0), Registre)
+        threading.Thread(target=serveur.serve_forever, daemon=True).start()
+        registres = {"npm": f"http://127.0.0.1:{serveur.server_port}/{{nom}}"}
+        (self.racine / "package.json").write_text(json.dumps(
+            {"dependencies": {"react": "^19", "react-inventee": "1", "local": "file:../x", "@moi/prive": "1"}}))
+        reglage = {"registres": registres, "privees": ["@moi/*"]}
+        _, s, _ = self.porte(dependances=reglage)
+        self.assertIn("react-inventee", s["reason"])
+        self.assertNotIn("« react »", s["reason"])
+        self.assertNotIn("local", s["reason"])
+        self.assertNotIn("prive", s["reason"])
+        serveur.shutdown()
+        serveur.server_close()
+        _, s, _ = self.porte(dependances=reglage)
+        self.assertFalse(self.bloque(s))
+        self.assertIn("non vérifiées", s["systemMessage"])
+
+    def test_persona_retenu_mais_pas_le_relecteur(self):
+        self.ecrire_source(avec_test=False)
+        self.config(commandes_porte=[])
+        for agent, attendu in [("developpeur", True), ("cadrage:relecteur", False)]:
+            _, s, _ = lancer("porte_qualite.py", {"hook_event_name": "SubagentStop", "agent_type": agent,
+                             "agent_id": agent}, self.racine, {"CLAUDE_PLUGIN_DATA": str(self.tmp / "data")})
+            self.assertEqual(self.bloque(s), attendu, agent)
 
 
 if __name__ == "__main__":

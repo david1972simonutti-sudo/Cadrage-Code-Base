@@ -1,7 +1,7 @@
 {
   "name": "cadrage",
-  "version": "1.0.0",
-  "description": "Socle de qualité personnel : garde-fous données et commandes, contrôle après chaque édition, porte qualité (tests + couverture 100 % du code modifié, 80 % global), skills de démarrage de projet, de tests et de revue.",
+  "version": "2.0.0",
+  "description": "Cadre global au-dessus des personae : sources vérifiées, garde-fous données, commandes et push, preuves, duplication, porte qualité (tests et couverture), skills de projet et de session.",
   "author": {
     "name": "David Simonutti"
   }

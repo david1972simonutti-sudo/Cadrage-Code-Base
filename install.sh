@@ -4,6 +4,7 @@
 #
 #   ./install.sh                     installe / met à jour
 #   CADRAGE_DONNEES_DIR=~/Autre ./install.sh   autre dossier de vraies données
+#   ./install.sh --verrou            en plus : aucun projet ne peut désactiver le socle (mot de passe demandé)
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,25 +32,19 @@ else
   exit 1
 fi
 
-# 3. Règles générales -> ~/.claude/rules/cadrage (copie exacte du repo) ------------
-mkdir -p "${CLAUDE_DIR}/rules"
-rm -rf "${CLAUDE_DIR}/rules/cadrage"
-cp -R "${REPO}/user/rules/cadrage" "${CLAUDE_DIR}/rules/cadrage"
-ok "règles copiées dans ${CLAUDE_DIR}/rules/cadrage"
-
-# 4. Consignes personnelles : import dans ~/.claude/CLAUDE.md (sans écraser) ---------
-mkdir -p "${CLAUDE_DIR}/cadrage"
-cp "${REPO}/user/CLAUDE-socle.md" "${CLAUDE_DIR}/cadrage/CLAUDE-socle.md"
+# 3. Anciennes copies (v1) : les règles sont maintenant livrées par le plugin ---------
 IMPORT="@~/.claude/cadrage/CLAUDE-socle.md"
+if [ -d "${CLAUDE_DIR}/rules/cadrage" ] || [ -d "${CLAUDE_DIR}/cadrage" ]; then
+  rm -rf "${CLAUDE_DIR}/rules/cadrage" "${CLAUDE_DIR}/cadrage"
+  ok "anciennes copies des règles retirées"
+fi
 if [ -f "${CLAUDE_DIR}/CLAUDE.md" ] && grep -qF "$IMPORT" "${CLAUDE_DIR}/CLAUDE.md"; then
-  ok "~/.claude/CLAUDE.md importe déjà le socle"
-else
-  [ -f "${CLAUDE_DIR}/CLAUDE.md" ] && cp "${CLAUDE_DIR}/CLAUDE.md" "${CLAUDE_DIR}/CLAUDE.md.bak-${HORODATAGE}"
-  printf '\n%s\n' "$IMPORT" >> "${CLAUDE_DIR}/CLAUDE.md"
-  ok "import du socle ajouté à ~/.claude/CLAUDE.md"
+  cp "${CLAUDE_DIR}/CLAUDE.md" "${CLAUDE_DIR}/CLAUDE.md.bak-${HORODATAGE}"
+  grep -vF "$IMPORT" "${CLAUDE_DIR}/CLAUDE.md.bak-${HORODATAGE}" > "${CLAUDE_DIR}/CLAUDE.md" || true
+  ok "ancien import retiré de ~/.claude/CLAUDE.md"
 fi
 
-# 5. Interdictions de lecture des vraies données dans ~/.claude/settings.json --------
+# 4. Accès aux vraies données dans ~/.claude/settings.json --------
 mkdir -p "$DONNEES"
 chmod 700 "$DONNEES"
 ok "dossier de vraies données : ${DONNEES} (accès réservé à ton compte)"
@@ -58,23 +53,54 @@ import json, os, shutil, sys
 chemin, donnees, horodatage = sys.argv[1], sys.argv[2], sys.argv[3]
 maison = os.path.expanduser("~")
 motif = "~/" + os.path.relpath(donnees, maison) if donnees.startswith(maison + "/") else "/" + donnees
-regles = [f"Read({motif}/**)", f"Edit({motif}/**)"]
+voulues = {"ask": f"Read({motif}/**)", "deny": f"Edit({motif}/**)"}
 config = {}
+os.makedirs(os.path.dirname(chemin), exist_ok=True)
 if os.path.exists(chemin):
     shutil.copy(chemin, f"{chemin}.bak-{horodatage}")
     with open(chemin, encoding="utf-8") as f:
         config = json.load(f)
-refus = config.setdefault("permissions", {}).setdefault("deny", [])
-ajoutees = [r for r in regles if r not in refus]
-refus.extend(ajoutees)
+permissions = config.setdefault("permissions", {})
+# v1 interdisait la lecture ; depuis la v2 elle demande une validation à chaque fichier.
+if voulues["ask"] in permissions.get("deny", []):
+    permissions["deny"].remove(voulues["ask"])
+ajoutees = []
+for type_regle, regle in voulues.items():
+    liste = permissions.setdefault(type_regle, [])
+    if regle not in liste:
+        liste.append(regle)
+        ajoutees.append(f"{type_regle} {regle}")
 with open(chemin, "w", encoding="utf-8") as f:
     json.dump(config, f, indent=2, ensure_ascii=False)
     f.write("\n")
-print("  ✓ " + (f"règles deny ajoutées : {', '.join(ajoutees)}" if ajoutees else "règles deny déjà présentes"))
+print("  ✓ " + (f"règles ajoutées : {', '.join(ajoutees)}" if ajoutees else "règles déjà présentes"))
 PY
 
-# 6. Marketplace + plugin ----------------------------------------------------------
-if command -v claude >/dev/null; then
+# 5. Marketplace + plugin ----------------------------------------------------------
+if [ "${1:-}" = "--verrou" ]; then
+  # Réglages « gérés » : prioritaires sur ceux des projets. Le plugin est alors lu depuis GitHub (main).
+  case "$(uname)" in
+    Darwin) GERES="/Library/Application Support/ClaudeCode/managed-settings.d" ;;
+    *) GERES="/etc/claude-code/managed-settings.d" ;;
+  esac
+  ADMIN="sudo"; [ "$(id -u)" -eq 0 ] && ADMIN=""
+  # La marketplace locale porte le même nom : on la retire pour ne garder qu'une source.
+  if command -v claude >/dev/null; then claude plugin marketplace remove cadrage-code-base >/dev/null 2>&1 || true; fi
+  $ADMIN mkdir -p "$GERES"
+  VERROU="$(mktemp)"
+  python3 - "${REPO}/verrou/cadrage.json" "$DONNEES" > "$VERROU" <<'PY'
+import os, sys
+texte, donnees, maison = open(sys.argv[1], encoding="utf-8").read(), sys.argv[2], os.path.expanduser("~")
+if donnees.startswith(maison + "/"):
+    texte = texte.replace("~/Donnees-Outils", "~/" + os.path.relpath(donnees, maison))
+else:  # règle de permission : « // » pour un chemin absolu ; bac à sable : chemin absolu simple
+    texte = texte.replace("(~/Donnees-Outils", "(/" + donnees).replace("~/Donnees-Outils", donnees)
+print(texte, end="")
+PY
+  $ADMIN install -m 644 "$VERROU" "${GERES}/cadrage.json"
+  rm -f "$VERROU"
+  ok "verrou installé : ${GERES}/cadrage.json (pour l'enlever : supprime ce fichier)"
+elif command -v claude >/dev/null; then
   if claude plugin marketplace list 2>/dev/null | grep -q "cadrage-code-base"; then
     ok "marketplace cadrage-code-base déjà déclarée"
   else
