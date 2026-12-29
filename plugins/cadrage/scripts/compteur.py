@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -20,9 +21,13 @@ def main() -> None:
     except (OSError, ValueError):
         n = 1
     fichier.write_text(str(n))
+    if n == 1:  # nouveau chat : on oublie les compteurs de plus de 30 jours
+        for vieux in fichier.parent.iterdir():
+            if time.time() - vieux.stat().st_mtime > 30 * 86400:
+                vieux.unlink()
     if n in config["compteur"]["seuils"]:
         lib.avertir(f"{n} échanges dans ce chat, le risque de dérive augmente : "
-                    "pense à /cadrage:session-close puis à un nouveau chat.")
+                    "lance /cadrage:check-env, ou /cadrage:session-close puis un nouveau chat.")
 
 
 if __name__ == "__main__":

@@ -81,7 +81,14 @@ CONFIG_PAR_DEFAUT: Dict[str, Any] = {
     "agents_sans_porte": ["cadrage:relecteur", "Explore", "Plan", "claude-code-guide", "statusline-setup"],
     "memoire": {"dossier": ".claude/memory", "auteurs_surveilles": [], "chemins": [".claude/", "docs/"]},
     "compteur": {"seuils": [15, 25, 35]},
-    "rappels": [],
+    "rappels": [
+        {"nom": "Avant de créer", "mots": ["crée", "créer", "ajoute", "ajouter", "nouvelle fonction", "nouveau composant"],
+         "message": "Chercher d'abord si l'équivalent existe déjà. Lancer /cadrage:clarifier si les fichiers ou le "
+                    "résultat attendu ne sont pas précis."},
+        {"nom": "Base de données", "mots": ["migration", "table", "colonne", "schéma"],
+         "message": "Lire le schéma réel avant de proposer, ne jamais deviner une colonne. Signaler toute opération "
+                    "irréversible."},
+    ],
     "push": {"branche": ""},
     "branche_base": None,
     "delai_commande_s": 300,
@@ -162,6 +169,9 @@ _CACHE_RE: Dict[str, "re.Pattern[str]"] = {}
 def _glob_vers_regex(motif: str) -> "re.Pattern[str]":
     if motif in _CACHE_RE:
         return _CACHE_RE[motif]
+    cle = motif
+    if motif.endswith("/"):  # « docs/ » = tout le dossier, comme dans le kit-session
+        motif += "**"
     i, n, morceaux = 0, len(motif), []
     while i < n:
         c = motif[i]
@@ -190,7 +200,7 @@ def _glob_vers_regex(motif: str) -> "re.Pattern[str]":
             morceaux.append(re.escape(c))
             i += 1
     regex = re.compile("^" + "".join(morceaux) + "$")
-    _CACHE_RE[motif] = regex
+    _CACHE_RE[cle] = regex
     return regex
 
 

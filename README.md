@@ -25,7 +25,7 @@ Dépendances, duplication, export versionné et qualité ne sont contrôlés que
 |---|---|
 | `plugins/cadrage/cadre/` | Les règles, un seul exemplaire. Données au démarrage de chaque session et de chaque persona |
 | `plugins/cadrage/scripts/` et `hooks/` | Les contrôles |
-| `plugins/cadrage/skills/` | `demarrer-projet`, `clarifier`, `ecrire-tests`, `revue`, `adr`, `mutation`, `session-start`, `session-close` |
+| `plugins/cadrage/skills/` | `demarrer-projet`, `clarifier`, `ecrire-tests`, `revue`, `adr`, `mutation`, `session-start`, `session-close`, `check-env` |
 | `plugins/cadrage/templates/` | Modèles : application web, application Mac, dépôt documentaire |
 | `verrou/` | Réglages prioritaires, facultatifs, pour un poste |
 
@@ -50,6 +50,8 @@ depuis ce dossier. Autre dossier de données : `CADRAGE_DONNEES_DIR=~/MonDossier
 Claude tournent dans le bac à sable du système, sans accès au dossier de données. Le plugin est alors lu depuis
 la branche `main` de GitHub. Effet de bord : une commande incompatible avec le bac à sable échoue. Le verrou ne
 s'applique pas aux sessions cloud. Pour l'enlever, supprime le fichier affiché à l'installation.
+
+Dans chaque projet, `/cadrage:check-env` vérifie que les protections sont branchées et répondent.
 
 Mise à jour : `git pull && ./install.sh`. À chaque publication, augmente `version` dans
 `plugins/cadrage/.claude-plugin/plugin.json`, sinon les postes gardent l'ancienne copie.
@@ -80,7 +82,8 @@ Pour un projet existant : même commande, choix « cadrer un projet existant ».
 | `donnees.acces_base` | `ask` : validation à chaque requête ; `deny` : jamais | `ask` |
 | `agents_sans_porte` | Personae en lecture seule, non retenus par la porte qualité | relecteur, Explore, Plan |
 | `chemins_autorises` | Si rempli, seuls chemins modifiables | `[]` |
-| `rappels`, `compteur`, `memoire`, `push.branche` | Réglages repris du kit-session | voir `cadrage_lib.py` |
+| `rappels` | Rappels ajoutés selon les mots de la demande ; une liste de projet remplace celle par défaut | « Avant de créer », « Base de données » |
+| `compteur`, `memoire`, `push.branche` | Réglages repris du kit-session | voir `cadrage_lib.py` |
 | `interdire_reseau` | Bloque `fetch`, `reqwest`, plugins réseau… | `true` pour Tauri |
 | `chemins_proteges` | Fichiers que Claude ne modifie jamais | `[]` |
 

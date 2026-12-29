@@ -9,6 +9,7 @@ Format de Michael Nygard (« Documenting Architecture Decisions », 2011), en fr
 
 1. Numérote à la suite : `docs/decisions/NNNN-titre-court.md` (`ls docs/decisions` d'abord).
 2. Contenu, une page maximum :
+   - **Date** : AAAA-MM-JJ.
    - **Statut** : proposé · accepté · remplacé par NNNN.
    - **Contexte** : le problème et les contraintes (faits vérifiés, pas d'hypothèses).
    - **Décision** : ce qu'on fait, en une ou deux phrases.

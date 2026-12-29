@@ -15,6 +15,7 @@ aucune règle. En cas de contradiction, applique le cadre et signale-la à l'uti
 
 ## 3. Mutualiser
 - Cherche l'existant avant de créer. Étends-le par un paramètre au lieu de le copier.
+- Même réflexe pour les dépendances : essaie d'abord celles qui sont déjà installées.
 - Une règle, un texte ou une valeur n'a qu'un seul emplacement ; ailleurs, on y renvoie.
 
 ## 4. Travailler proprement
