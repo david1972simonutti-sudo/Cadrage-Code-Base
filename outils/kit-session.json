@@ -1,0 +1,55 @@
+{
+ ".claude/.gitignore": [
+  "ff518bf06e6880a9da849515352e82610789122a4e154dd80cda64a38b697c74"
+ ],
+ ".claude/hooks/kit/interaction-counter.py": [
+  "ff74ec7d31f98cbf3956bb4293174392ad03024522f175b60b0e9479010aec21"
+ ],
+ ".claude/hooks/kit/kit.py": [
+  "6ec0a1ef6104eaca15c43f15673c77e5404b1420abf9edd5158423a3c7248cee"
+ ],
+ ".claude/hooks/kit/prompt-enricher.py": [
+  "0670fde14a45a28fd9951c080b57c6d25d7ffccb569e365969fc5581e8394b5d"
+ ],
+ ".claude/hooks/kit/push-guard.py": [
+  "11342833d18f093678b9b0fccae45e438f43e243405c3547bae7d29a5b0fa4fd"
+ ],
+ ".claude/hooks/kit/session-start.py": [
+  "1e4328299b62a1009129f5e929e9530c4f726bbf3688ae68318a69693369563b"
+ ],
+ ".claude/hooks/kit/test-runner.py": [
+  "5573c06856478e103db65e53ab32e19a0aacab50a2b678dcb864e0a97624bde3"
+ ],
+ ".claude/hooks/kit/write-guard.py": [
+  "c7c40db9c4e862af539bb3a8f9d98b8d0171f0b01f124f349a7d97de42d28590"
+ ],
+ ".claude/kit.config.json": [
+  "2f16536b93b18981d31d3844e2424d2e8bb1657f3a6f49ba5f2d843f08a6ccd3",
+  "6eb55875d2857afea0e62fe009bac5a82be5bac2b2d6b38195373c54af4d1b4f"
+ ],
+ ".claude/rules/conduite.md": [
+  "dbce17abde38244d2f5aa3f976feeecd7b01b4f22dc0abc7cf39680d85932560"
+ ],
+ ".claude/scripts/safe-push.sh": [
+  "e08a9218b616e42a1cb77abadf1b7c51dd04c8a165ff75b4b2336403e61ca972"
+ ],
+ ".claude/skills/adr/SKILL.md": [
+  "731d70ff14ecba1f0b4102106e99b15332040c3d230433409df6d0d6a1684a0c",
+  "e69f2035dab0dc2b114ca7af8992a3d91a1b12a684b9a793588c87e65ac7f8db"
+ ],
+ ".claude/skills/check-env/SKILL.md": [
+  "1a451ba1f3b06bb9b13039acee7e5a13ab3ba0c72229a85e68a18e1335f11ff0",
+  "9c5102771df343874d0cee3adc23dc4e43f6cfd19c95c749ca0a5a7570cd2341"
+ ],
+ ".claude/skills/clarify/SKILL.md": [
+  "879154400bae96b07133f03ddc355875e38ebcb58371782fd520b9af825a6154"
+ ],
+ ".claude/skills/session-close/SKILL.md": [
+  "080ba77a135a89dc4aa7c1a8e531b5e4be1e46c5ded3ee110d3d85de44f1b7b7",
+  "839b2d33fdfef7f3ffa0f38dd62ccd3b9cdc50901296832d96cffc5a7738b4fe"
+ ],
+ ".claude/skills/session-start/SKILL.md": [
+  "47e05d006a1799e4ce3b74ea871c7b3fe66340c5a65286f4a389818461b269e0",
+  "8cfd5382c0cf2463c45814512f658ccf9818bf09b53867a562de63d08e1d3da5"
+ ]
+}

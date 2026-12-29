@@ -1,4 +1,4 @@
-"""Tests des hooks du plugin cadrage. Lancer : python3 -m unittest discover tests -v
+"""Tests du kit de cadrage. Lancer : python3 -m unittest discover tests -v
 Bibliothèque standard uniquement (unittest), comme les scripts testés.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ import threading
 import unittest
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parent.parent / "plugins" / "cadrage" / "scripts"
+SCRIPTS = Path(__file__).resolve().parent.parent / ".claude" / "hooks" / "cadrage"
 
 
 def lancer(script: str, entree: dict, racine: Path, env_sup: dict | None = None):
@@ -114,22 +114,22 @@ class GardeBash(Base):
 
 
 class GardeEcriture(Base):
-    def ecrire(self, fichier, contenu="x", outil="Write"):
+    def ecrire(self, fichier, contenu="x", outil="Write", attendu="deny"):
         params = {"file_path": str(self.racine / fichier)}
         params.update({"content": contenu} if outil == "Write" else {"old_string": "a", "new_string": contenu})
         _, s, _ = lancer("garde_ecriture.py", {"tool_name": outil, "tool_input": params}, self.racine)
-        return refuse(s)
+        return refuse(s, (attendu,))
 
     def test_config_verrouillee_libre_avant_cadrage(self):
         (self.racine / "vite.config.ts").write_text("export default {}")
         self.assertFalse(self.ecrire("vite.config.ts", "export default {}", outil="Edit"))
 
-    def test_config_verrouillee_modification_refusee_creation_autorisee(self):
+    def test_config_verrouillee_modification_sur_accord_creation_autorisee(self):
         self.config()
         self.assertFalse(self.ecrire("vitest.config.ts", "export default {}"))
         (self.racine / "vitest.config.ts").write_text("export default {}")
-        self.assertTrue(self.ecrire("vitest.config.ts", "export default {}", outil="Edit"))
-        self.assertTrue(self.ecrire(".claude/cadrage.json", "{}"))
+        self.assertTrue(self.ecrire("vitest.config.ts", "export default {}", outil="Edit", attendu="ask"))
+        self.assertTrue(self.ecrire(".claude/cadrage.json", "{}", attendu="ask"))
 
     def test_marqueur_couverture_refuse_dans_source(self):
         self.assertTrue(self.ecrire("src/a.ts", "/* istanbul ignore next */\nexport const a = 1"))
@@ -211,7 +211,7 @@ class OutilsPorte(Base):
         (self.racine / "coverage" / "lcov.info").write_text(lcov)
         self.config(commandes_porte=commandes or [], **config)
         return lancer("porte_qualite.py", {"session_id": session, "stop_hook_active": relance}, self.racine,
-                      {"CLAUDE_PLUGIN_DATA": str(self.tmp / "data")})
+                      {"CADRAGE_ETAT": str(self.tmp / "data")})
 
     def ecrire_source(self, avec_test=True, contenu="export const a = 1\nexport const b = (x) => x ? 1 : 2\nexport const c = 3\n"):
         (self.racine / "src" / "calc.ts").write_text(contenu)
@@ -284,7 +284,7 @@ class PorteQualite(OutilsPorte):
     def test_rapport_absent_bloque(self):
         self.ecrire_source()
         self.config()
-        _, s, _ = lancer("porte_qualite.py", {}, self.racine, {"CLAUDE_PLUGIN_DATA": str(self.tmp / "d")})
+        _, s, _ = lancer("porte_qualite.py", {}, self.racine, {"CADRAGE_ETAT": str(self.tmp / "d")})
         self.assertTrue(self.bloque(s))
         self.assertIn("rapport de couverture absent", s["reason"])
 
@@ -334,7 +334,7 @@ class Glob(unittest.TestCase):
 
 
 DEPOT = Path(__file__).resolve().parent.parent
-PLUGIN = DEPOT / "plugins" / "cadrage"
+KIT = DEPOT / ".claude"
 
 
 def decision(sortie):
@@ -346,7 +346,7 @@ class SortieDeDonnees(Base):
         res = subprocess.run([sys.executable, str(SCRIPTS / "garde_donnees.py"), *mode], capture_output=True, text=True,
                              input=json.dumps({"tool_name": outil, "tool_input": params, "session_id": session}),
                              env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.racine), HOME=str(self.maison),
-                                      CLAUDE_PLUGIN_DATA=str(self.tmp / "data")))
+                                      CADRAGE_ETAT=str(self.tmp / "data")))
         self.assertEqual(res.returncode, 0, res.stderr)
         return json.loads(res.stdout)["hookSpecificOutput"] if res.stdout else {}
 
@@ -394,7 +394,7 @@ class GardePush(Base):
         for cmd in ["git push", "git push origin main", "git -C . push", "bash -c 'git push'", "git \\\n push",
                     "PUSH_CONFIRM=oui bash x.sh", "bash /p/scripts/push_controle.sh", "gh pr create --fill",
                     "gh pr merge 3", "gh api repos/a/b/merges -f base=main", "gh api -X PUT repos/a/b",
-                    "claude plugin disable cadrage@cadrage-code-base"]:
+                    "bash .claude/scripts/safe-push.sh"]:
             self.assertEqual(self.verdict(cmd), "ask", cmd)
 
     def test_commandes_ordinaires_libres(self):
@@ -404,6 +404,15 @@ class GardePush(Base):
     def test_connecteur_github_demande_accord(self):
         _, s, _ = lancer("garde_push.py", {"tool_name": "mcp__github__push_files", "tool_input": {}}, self.racine)
         self.assertEqual(decision(s), "ask")
+        for outil, attendu in [("mcp__plugin_github_github__create_issue", "ask"),
+                               ("mcp__plugin_github_github__get_file_contents", None),
+                               ("mcp__plugin_github_github__pull_request_read", None)]:
+            _, s, _ = lancer("garde_push.py", {"tool_name": outil, "tool_input": {}}, self.racine)
+            self.assertEqual(decision(s), attendu, outil)
+        hooks = json.loads((KIT / "settings.json").read_text())["hooks"]["PreToolUse"]
+        motif = next(h["matcher"] for h in hooks if "push_files" in h["matcher"])
+        for outil in ["mcp__plugin_github_github__create_issue", "mcp__GitHub__x", "mcp__autre__push_files"]:
+            self.assertRegex(outil, "^(?:" + motif + ")$")
 
     def test_force_refuse_meme_avec_option_git(self):
         _, s, _ = lancer("garde_bash.py", {"tool_name": "Bash", "tool_input": {"command": "git -C . push --force"}},
@@ -427,7 +436,9 @@ class Verrous(Base):
         self.config()
         self.assertEqual(self.bash(cmd), "deny")
         self.assertIsNone(self.bash("cat .claude/cadrage.json"))
-        self.assertEqual(self.bash("rm -r ~/.claude/plugins/cache"), "deny")
+        for interdit in ["rm -r .claude/hooks/cadrage/", "echo x > .claude/.etat/tours/a", "cp x .claude/rules/cadrage/socle.md"]:
+            self.assertEqual(self.bash(interdit), "deny", interdit)
+        self.assertIsNone(self.bash("cp .claude/cadrage/modeles/web/ci.yml .github/workflows/ci.yml"))
         self.assertEqual(self.bash("CADRAGE_PORTE=off claude -p x"), "deny")
 
     def ecrire(self, chemin):
@@ -439,7 +450,10 @@ class Verrous(Base):
         self.assertEqual(self.ecrire(self.racine / ".env"), "deny")
         self.assertEqual(self.ecrire(self.racine / "app" / ".env.local"), "deny")
         self.assertIsNone(self.ecrire(self.racine / ".env.example"))
-        self.assertEqual(self.ecrire(self.maison / ".claude" / "plugins" / "x.py"), "deny")
+        self.assertEqual(self.ecrire(self.racine / ".claude" / "hooks" / "cadrage" / "x.py"), "deny")
+        self.assertIsNone(self.ecrire(self.racine / ".claude" / "agents" / "sales.md"))
+        (self.racine / "cadrage.sh").write_text("")  # dépôt du kit : on y développe le kit
+        self.assertIsNone(self.ecrire(self.racine / ".claude" / "hooks" / "cadrage" / "x.py"))
 
     def test_chemins_autorises(self):
         self.config(chemins_autorises=["docs/**"])
@@ -482,10 +496,10 @@ class CommeSurMac(Base):
 
     def test_socle_env_et_reglages(self):
         self.config()
-        for chemin in [self.maison / ".claude" / "Plugins" / "x.py", self.racine / ".ENV",
-                       self.tmp / "reel" / "maison" / ".claude" / "plugins" / "x.py"]:
+        for chemin in [self.racine / ".claude" / "Hooks" / "cadrage" / "x.py", self.racine / ".ENV",
+                       self.tmp / "reel" / "projet" / ".claude" / "hooks" / "cadrage" / "x.py"]:
             self.assertEqual(self.verdict("garde_ecriture.py", "Write", file_path=str(chemin), content="x"), "deny")
-        for commande in ["cat .ENV", "rm -r ~/.Claude/plugins/cache", "sed -i s/1/2/ .claude/CADRAGE.json"]:
+        for commande in ["cat .ENV", "rm -r .Claude/hooks/Cadrage/", "sed -i s/1/2/ .claude/CADRAGE.json"]:
             self.assertEqual(self.verdict("garde_bash.py", "Bash", command=commande), "deny", commande)
 
 
@@ -500,15 +514,18 @@ class Cadre(Base):
         self.config(regles=["documentaire"], role="sales")
         s = self.debut(hook_event_name="SessionStart")
         self.assertEqual(s["hookEventName"], "SessionStart")
-        for attendu in ["Cadre global", "Dépôt documentaire", "Rôle par défaut dans ce projet : sales", "Relire la fiche 2"]:
+        self.assertNotIn("MODE ADMIN", s["additionalContext"])
+        for attendu in ["Dépôt documentaire", "Rôle par défaut dans ce projet : sales", "Relire la fiche 2"]:
             self.assertIn(attendu, s["additionalContext"])
         self.assertNotIn("Twelve-Factor", s["additionalContext"])
 
     def test_persona_recoit_le_cadre_et_son_role(self):
         s = self.debut(hook_event_name="SubagentStart", agent_type="sales")
         self.assertEqual(s["hookEventName"], "SubagentStart")
-        self.assertIn("Cadre global", s["additionalContext"])
         self.assertIn("Ton rôle ici : sales", s["additionalContext"])
+
+    def test_mode_admin_tant_que_non_cadre(self):
+        self.assertIn("MODE ADMIN", self.debut()["additionalContext"])
 
     def test_regle_inconnue_signalee(self):
         self.config(regles=["inventee"])
@@ -517,7 +534,7 @@ class Cadre(Base):
     def test_modeles_valides_et_sous_la_limite(self):
         sys.path.insert(0, str(SCRIPTS))
         import cadre_debut
-        for modele in PLUGIN.glob("templates/*/cadrage.json"):
+        for modele in KIT.glob("cadrage/modeles/*/cadrage.json"):
             config = cadre_debut.lib.fusion_profonde(cadre_debut.lib.CONFIG_PAR_DEFAUT, json.loads(modele.read_text()))
             texte = "\n\n".join(cadre_debut.regles(config))
             self.assertNotIn("inconnue", texte, modele)
@@ -556,16 +573,21 @@ class Preuves(Base):
 
 class CheckEnv(Base):
     def lancer(self, **env):
-        return subprocess.run([sys.executable, str(SCRIPTS / "verifier.py"), "--session", "a", "--etat",
-                               str(self.tmp / "data")], capture_output=True, text=True, cwd=self.racine,
-                              env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.racine), HOME=str(self.maison), **env))
+        return subprocess.run([sys.executable, str(SCRIPTS / "verifier.py"), "--session", "a"], capture_output=True, text=True, cwd=self.racine,
+                              env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.racine), HOME=str(self.maison),
+                                       CADRAGE_ETAT=str(self.tmp / "data"), **env))
+
+    def setUp(self):
+        super().setUp()
+        (self.racine / ".claude" / "cadrage").mkdir()
+        (self.racine / ".claude" / "cadrage" / "VERSION").write_text("1.2.3")
 
     def test_protections_actives(self):
         self.config()
-        lancer("compteur.py", {"session_id": "a"}, self.racine, {"CLAUDE_PLUGIN_DATA": str(self.tmp / "data")})
+        lancer("compteur.py", {"session_id": "a"}, self.racine, {"CADRAGE_ETAT": str(self.tmp / "data")})
         res = self.lancer()
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        for attendu in ["Réglages du projet | bloqué | OK", "Projet cadré : oui", "Échanges dans ce chat : 1"]:
+        for attendu in ["Réglages du projet | validation demandée | OK", "Projet cadré : oui", "Échanges dans ce chat : 1"]:
             self.assertIn(attendu, res.stdout)
 
     def test_protection_absente_signalee(self):
@@ -573,6 +595,75 @@ class CheckEnv(Base):
         res = self.lancer()
         self.assertEqual(res.returncode, 1)
         self.assertIn("Fichier .env | laissé passer | ÉCHEC", res.stdout)
+
+
+class Installation(Base):
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(self.racine / ".claude")
+        self.source = self.tmp / "source"
+        self.source.mkdir()
+        shutil.copytree(KIT, self.source / ".claude", ignore=shutil.ignore_patterns(".etat", "__pycache__"))
+        shutil.copytree(DEPOT / "outils", self.source / "outils", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy2(DEPOT / "cadrage.sh", self.source)
+
+    def installer(self, ou=None):
+        return subprocess.run(["bash", str(self.source / "cadrage.sh")], cwd=ou or self.racine, capture_output=True,
+                              text=True, env=dict(os.environ, HOME=str(self.maison)))
+
+    def fichier(self, nom):
+        return self.racine / ".claude" / nom
+
+    def test_dossier_vide(self):
+        res = self.installer()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("/admin", res.stdout)
+        for nom in ["rules/cadrage/socle.md", "hooks/cadrage/garde_bash.py", "skills/admin/SKILL.md", "memory/todo.md",
+                    "agents/relecteur.md", ".gitignore"]:
+            self.assertTrue(self.fichier(nom).is_file(), nom)
+        self.assertFalse(self.fichier("cadrage.json").exists())
+        for commande in [h["command"] for g in json.loads(self.fichier("settings.json").read_text())["hooks"].values()
+                         for groupe in g for h in groupe["hooks"]]:
+            script = commande.split('"')[1].replace("$CLAUDE_PROJECT_DIR", str(self.racine))
+            self.assertTrue(Path(script).is_file(), commande)
+
+    def test_mise_a_jour_garde_ce_qui_est_au_projet(self):
+        self.installer()
+        projet = {"cadrage.json": "{}", "memory/todo.md": "à moi", "agents/sales.md": "sales", "skills/x/SKILL.md": "x",
+                  "skills/adr/SKILL.md": "adr modifié"}
+        for nom, contenu in projet.items():
+            self.fichier(nom).parent.mkdir(parents=True, exist_ok=True)
+            self.fichier(nom).write_text(contenu)
+        reglages = json.loads(self.fichier("settings.json").read_text())
+        reglages["model"] = "opus"
+        reglages["hooks"]["Stop"].append({"hooks": [{"type": "command", "command": "echo projet"}]})
+        self.fichier("settings.json").write_text(json.dumps(reglages))
+        (self.source / ".claude" / "rules" / "cadrage" / "socle.md").write_text("nouvelle version")
+        (self.source / ".claude" / "skills" / "mutation" / "SKILL.md").unlink()
+        for _ in range(2):
+            res = self.installer()
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("mis à jour", res.stdout)
+            self.assertIn("skills/adr/SKILL.md", res.stdout)
+        for nom, contenu in projet.items():
+            self.assertEqual(self.fichier(nom).read_text(), contenu, nom)
+        self.assertEqual(self.fichier("rules/cadrage/socle.md").read_text(), "nouvelle version")
+        self.assertFalse(self.fichier("skills/mutation").exists())
+        apres = json.loads(self.fichier("settings.json").read_text())
+        self.assertEqual(apres["model"], "opus")
+        self.assertIn("echo projet", json.dumps(apres))
+        self.assertEqual(json.dumps(apres).count("compteur.py"), 1)
+        self.assertEqual(len(apres["permissions"]["ask"]), len(set(apres["permissions"]["ask"])))
+
+    def test_reglages_illisibles_rien_nest_ecrit(self):
+        self.fichier("").mkdir()
+        self.fichier("settings.json").write_text("{cassé")
+        self.assertEqual(self.installer().returncode, 1)
+        self.assertEqual([f.name for f in self.fichier("").iterdir()], ["settings.json"])
+
+    def test_dossier_personnel_et_depot_du_kit_refuses(self):
+        self.assertEqual(self.installer(self.maison).returncode, 1)
+        self.assertEqual(self.installer(self.source).returncode, 1)
 
 
 class RappelsEtCompteur(Base):
@@ -589,7 +680,7 @@ class RappelsEtCompteur(Base):
 
     def test_compteur(self):
         self.config(compteur={"seuils": [2]})
-        env = {"CLAUDE_PLUGIN_DATA": str(self.tmp / "data")}
+        env = {"CADRAGE_ETAT": str(self.tmp / "data")}
         self.assertIsNone(lancer("compteur.py", {"session_id": "a"}, self.racine, env)[1])
         self.assertIn("2 échanges", lancer("compteur.py", {"session_id": "a"}, self.racine, env)[1]["systemMessage"])
 
@@ -653,9 +744,9 @@ class PorteEtendue(OutilsPorte):
     def test_persona_retenu_mais_pas_le_relecteur(self):
         self.ecrire_source(avec_test=False)
         self.config(commandes_porte=[])
-        for agent, attendu in [("developpeur", True), ("cadrage:relecteur", False)]:
+        for agent, attendu in [("developpeur", True), ("relecteur", False)]:
             _, s, _ = lancer("porte_qualite.py", {"hook_event_name": "SubagentStop", "agent_type": agent,
-                             "agent_id": agent}, self.racine, {"CLAUDE_PLUGIN_DATA": str(self.tmp / "data")})
+                             "agent_id": agent}, self.racine, {"CADRAGE_ETAT": str(self.tmp / "data")})
             self.assertEqual(self.bloque(s), attendu, agent)
 
 
