@@ -2,12 +2,15 @@
 """Hook PreToolUse(Write|Edit|MultiEdit|NotebookEdit) — écritures interdites.
 
 Refuse :
-- toute écriture dans `chemins_proteges` (code généré, vendored…) ;
+- toute écriture dans `chemins_proteges`, `chemins_interdits` (.env) ou hors de `chemins_autorises` ;
+- toute écriture dans le socle installé (~/.claude/plugins) ;
 - dans un projet cadré, la MODIFICATION d'un fichier de `config_verrouillee`
   déjà existant (seuils, hooks, CI) : Claude les crée au démarrage du projet,
   il ne peut pas les assouplir ensuite ;
 - les marqueurs qui retirent du code de la mesure de couverture ;
-- les secrets écrits en clair (clés privées, jetons d'API).
+- les secrets écrits en clair (clés privées, jetons d'API, URL de base avec mot de passe).
+
+Avec --filtre : lit des chemins sur stdin et affiche les interdits (utilisé par push_controle.sh).
 """
 from __future__ import annotations
 
@@ -35,8 +38,10 @@ SECRETS = [
     (r"\bAIza[0-9A-Za-z_-]{35}\b", "clé Google"),
     (r"(?i)\b(?:api[_-]?key|secret|password|passwd|mot_de_passe|token)\s*[:=]\s*['\"]([^'\"\s]{12,})['\"]",
      "secret en clair"),
+    (r"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?)://[^\s:/'\"]*:[^\s@'\"]+@[^\s'\"]+",
+     "URL de service avec mot de passe"),
 ]
-FAUX_SECRETS = re.compile(r"(?i)example|exemple|fake|factice|dummy|placeholder|changeme|xxxx|<|\$\{|process\.env|import\.meta\.env")
+FAUX_SECRETS = re.compile(r"(?i)example|exemple|fake|factice|dummy|placeholder|changeme|xxxx|<|\$\{|process\.env|import\.meta\.env|@localhost|@127\.0\.0\.1")
 
 
 def _contenus(outil: str, params: Dict[str, Any]) -> List[str]:
@@ -60,8 +65,15 @@ def _secret(texte: str) -> str:
     return ""
 
 
+def filtrer() -> None:
+    config, _ = lib.charger_config(lib.racine_projet({}))
+    for rel in sys.stdin.read().splitlines():
+        if rel and (lib.ecriture_interdite(rel, config) or lib.donnee_versionnee(rel, config)):
+            print(rel)
+
+
 def main() -> None:
-    entree = lib.lire_entree()
+    entree = lib.lire_entree(strict=True)
     outil = entree.get("tool_name", "")
     if outil not in {"Write", "Edit", "MultiEdit", "NotebookEdit"}:
         sys.exit(0)
@@ -75,7 +87,11 @@ def main() -> None:
     chemin = lib.resoudre(str(brut), racine)
     rel = lib.relatif(chemin, racine)
 
+    if lib.est_sous(chemin, Path.home() / ".claude" / "plugins"):
+        lib.refuser("ce fichier appartient au socle installé. Propose le changement à l'utilisateur.")
     if rel is not None:
+        if lib.ecriture_interdite(rel, config):
+            lib.refuser(f"« {rel} » est un chemin interdit en écriture. Propose le changement à l'utilisateur.")
         if lib.correspond(rel, config.get("chemins_proteges", [])):
             lib.refuser(f"« {rel} » est un chemin protégé de ce projet : ne le modifie pas.")
         # Verrou actif une fois le projet cadré : le démarrage (/cadrage:demarrer-projet)
@@ -104,4 +120,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    lib.proteger(filtrer if "--filtre" in sys.argv else main)

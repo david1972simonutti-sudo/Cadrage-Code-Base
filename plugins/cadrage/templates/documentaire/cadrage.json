@@ -1,0 +1,12 @@
+{
+  "regles": ["documentaire"],
+  "role": "",
+  "sources": ["**/*.md"],
+  "tests": [],
+  "sans_test_requis": ["**/*.md"],
+  "duplication_lignes": 0,
+  "commandes_porte": [
+    { "nom": "contrôle des documents", "commande": "{{COMMANDE_CONTROLE}}" }
+  ],
+  "couverture": { "lcov": [] }
+}

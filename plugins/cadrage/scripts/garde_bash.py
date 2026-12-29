@@ -22,10 +22,12 @@ import cadrage_lib as lib  # noqa: E402
 
 CIBLES_RM = r"(?:/|~|~/|\$HOME|\$\{HOME\}|\*|\.|\.\.|/\*|~/\*)"
 
+ECRITURE = r"(?:>|\btee\b|\bsed\b[^;&|\n]*\s-i|\b(?:cp|mv|rm|ln|truncate)\b)"
+
 REGLES: List[Tuple[str, str]] = [
     (r"\brm\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*[rR][a-zA-Z]*|-[rR]\s+-f|-f\s+-[rR]|--recursive\s+--force|--force\s+--recursive)\s+(?:--\s+)?" + CIBLES_RM + r"(?:\s|$|;|&|\|)",
      "suppression récursive d'un dossier racine, du dossier personnel ou du projet entier"),
-    (r"\bgit\s+push\b[^;&|]*(?:\s--force(?!-with-lease)\b|\s-f\b|\s\+\S+)",
+    (r"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:\s--force(?!-with-lease)\b|\s-f\b|\s\+\S+)",
      "git push --force réécrit l'historique distant"),
     (r"\bgit\s+reset\s+[^;&|]*--hard\b", "git reset --hard efface le travail non commité"),
     (r"\bgit\s+clean\s+[^;&|]*-[a-zA-Z]*f", "git clean -f supprime des fichiers non suivis"),
@@ -41,22 +43,29 @@ REGLES: List[Tuple[str, str]] = [
     (r"(?:~|\$HOME|\$\{HOME\}|/Users/[^/\s]+)/\.(?:ssh|aws|gnupg|config/gh)\b", "lecture de clés ou d'identifiants"),
     (r"(?:^|[\s'\"=/<])\.env(?:\.(?!example\b|exemple\b|sample\b)[\w.-]+)?(?=$|[\s'\";|&)])",
      "lecture d'un fichier .env (secrets)"),
+    (r"\bCADRAGE_PORTE\s*=", "désactivation de la porte qualité, réservée à l'utilisateur"),
+    (ECRITURE + r"[^;&|\n]*(?:\.claude/plugins\b|managed-settings)", "modification du socle installé"),
+]
+# Seulement dans un projet déjà cadré : au démarrage, Claude doit pouvoir créer ces fichiers.
+REGLES_PROJET_CADRE: List[Tuple[str, str]] = [
+    (ECRITURE + r"[^;&|\n]*\.claude/(?:cadrage\.json|settings(?:\.local)?\.json)",
+     "modification des réglages de cadrage"),
 ]
 
 
-def probleme(commande: str) -> str:
-    for motif, raison in REGLES:
+def probleme(commande: str, cadre: bool = False) -> str:
+    for motif, raison in REGLES + (REGLES_PROJET_CADRE if cadre else []):
         if re.search(motif, commande):
             return raison
     return ""
 
 
 def main() -> None:
-    entree = lib.lire_entree()
+    entree = lib.lire_entree(strict=True)
     if entree.get("tool_name") != "Bash":
         sys.exit(0)
     commande = str((entree.get("tool_input") or {}).get("command", ""))
-    raison = probleme(commande)
+    raison = probleme(commande, lib.charger_config(lib.racine_projet(entree))[1])
     if raison:
         lib.refuser(
             f"commande refusée ({raison}). Si elle est vraiment nécessaire, explique "
@@ -66,4 +75,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    lib.proteger(main)

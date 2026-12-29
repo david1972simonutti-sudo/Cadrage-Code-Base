@@ -10,8 +10,9 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 # ---------------------------------------------------------------------------
 # Configuration par défaut. Un projet la surcharge dans .claude/cadrage.json
@@ -21,13 +22,20 @@ CONFIG_PAR_DEFAUT: Dict[str, Any] = {
     "donnees": {
         # Dossiers de vraies données : jamais lus ni écrits par Claude.
         "dossiers": ["~/Donnees-Outils"],
+        # Base ou serveur interrogé par Claude : "ask" (validation à chaque fois) ou "deny".
+        "acces_base": "ask",
         # Extensions refusées partout sauf dans les dossiers de fausses données.
         "extensions_sensibles": [
             ".xlsx", ".xls", ".xlsm", ".numbers", ".msg", ".eml", ".pst",
             ".mbox", ".vcf", ".sqlite", ".db",
         ],
+        # En plus des précédentes : lisibles, mais jamais versionnées hors des dossiers factices.
+        "extensions_non_versionnees": [".csv", ".tsv", ".parquet", ".dump", ".bak"],
         "dossiers_factices": ["fixtures/**", "tests/fixtures/**", "**/__fixtures__/**"],
     },
+    # Fichiers de cadre/ ajoutés aux règles communes (ex. "douze-facteurs", "documentaire").
+    "regles": [],
+    "role": "",
     "sources": ["src/**/*.ts", "src/**/*.tsx", "src-tauri/src/**/*.rs"],
     "tests": [
         "**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx",
@@ -35,6 +43,11 @@ CONFIG_PAR_DEFAUT: Dict[str, Any] = {
     ],
     "sans_test_requis": ["**/*.d.ts", "src/main.tsx", "src/vite-env.d.ts", "src-tauri/src/main.rs"],
     "chemins_proteges": [],
+    # Jamais écrits par Claude ni envoyés par push_controle.sh, projet cadré ou non.
+    "chemins_interdits": ["**/.env", "**/.env.*"],
+    "chemins_toujours_permis": ["**/.env.example", "**/.env.exemple", "**/.env.sample"],
+    # Vide = tout est permis. Rempli = seuls ces chemins sont modifiables.
+    "chemins_autorises": [],
     "config_verrouillee": [
         ".claude/cadrage.json", ".claude/settings.json", ".claude/settings.local.json",
         "vitest.config.*", "vite.config.*", ".github/workflows/*",
@@ -50,6 +63,25 @@ CONFIG_PAR_DEFAUT: Dict[str, Any] = {
         "seuil_global_branches": 80,
     },
     "interdire_reseau": False,
+    "douze_facteurs": False,
+    # Bloc copié à l'identique d'au moins N lignes utiles. 0 = désactivé.
+    "duplication_lignes": 8,
+    "dependances": {
+        "verifier": True,
+        "privees": [],
+        "registres": {
+            "npm": "https://registry.npmjs.org/{nom}",
+            "pypi": "https://pypi.org/pypi/{nom}/json",
+            "crates": "https://crates.io/api/v1/crates/{nom}",
+        },
+    },
+    "preuves": {"verifier_fichiers_cites": True},
+    # Agents en lecture seule : la porte qualité ne les retient pas pour le code d'un autre.
+    "agents_sans_porte": ["cadrage:relecteur", "Explore", "Plan", "claude-code-guide", "statusline-setup"],
+    "memoire": {"dossier": ".claude/memory", "auteurs_surveilles": [], "chemins": [".claude/", "docs/"]},
+    "compteur": {"seuils": [15, 25, 35]},
+    "rappels": [],
+    "push": {"branche": ""},
     "branche_base": None,
     "delai_commande_s": 300,
 }
@@ -66,13 +98,24 @@ def fusion_profonde(base: Dict[str, Any], ajout: Dict[str, Any]) -> Dict[str, An
     return resultat
 
 
-def lire_entree() -> Dict[str, Any]:
-    """Lit le JSON que Claude Code envoie au hook sur stdin."""
+def lire_entree(strict: bool = False) -> Dict[str, Any]:
+    """Lit le JSON que Claude Code envoie au hook sur stdin. strict : une entrée illisible est une erreur."""
     try:
         brut = sys.stdin.read()
         return json.loads(brut) if brut.strip() else {}
     except (ValueError, OSError):
+        if strict:
+            raise
         return {}
+
+
+def proteger(main: Callable[[], None]) -> None:
+    """Lance un garde-fou : s'il plante, l'action est bloquée au lieu de passer en silence."""
+    try:
+        main()
+    except Exception as e:  # noqa: BLE001
+        sys.stderr.write(f"[cadrage] garde-fou en erreur, action bloquée : {e}\n")
+        sys.exit(2)
 
 
 def racine_projet(entree: Dict[str, Any]) -> Path:
@@ -183,15 +226,52 @@ def resoudre(chemin_brut: str, racine: Path) -> Path:
         return chemin.absolute()
 
 
+def donnee_versionnee(rel: str, config: Dict[str, Any]) -> bool:
+    """Vrai si ce fichier ressemble à un export de données qui ne doit pas entrer dans le dépôt."""
+    donnees = config["donnees"]
+    suffixe = Path(rel).suffix.lower()
+    return suffixe in donnees["extensions_sensibles"] + donnees["extensions_non_versionnees"] \
+        and not correspond(rel, donnees["dossiers_factices"])
+
+
+def ecriture_interdite(rel: str, config: Dict[str, Any]) -> bool:
+    """Vrai si ce chemin relatif ne doit être ni écrit par Claude, ni poussé par push_controle.sh."""
+    if correspond(rel, config["chemins_toujours_permis"]):
+        return False
+    autorises = config["chemins_autorises"]
+    return correspond(rel, config["chemins_interdits"]) or bool(autorises and not correspond(rel, autorises))
+
+
 # ---------------------------------------------------------------------------
 # Réponses aux hooks
 # ---------------------------------------------------------------------------
-def refuser(motif: str) -> None:
-    """PreToolUse : refuse l'appel d'outil ; Claude reçoit le motif."""
+def dossier_etat(nom: str) -> Path:
+    dossier = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or tempfile.gettempdir()) / nom
+    dossier.mkdir(parents=True, exist_ok=True)
+    return dossier
+
+
+def nom_sur(texte: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "_", texte or "sans-session")
+
+
+def contexte(evenement: str, texte: str) -> None:
+    """Ajoute du texte au contexte de Claude."""
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": evenement, "additionalContext": texte}},
+                     ensure_ascii=False))
+
+
+def avertir(message: str) -> None:
+    """Message affiché à l'utilisateur, sans rien bloquer."""
+    print(json.dumps({"systemMessage": "[cadrage] " + message}, ensure_ascii=False))
+
+
+def refuser(motif: str, decision: str = "deny") -> None:
+    """PreToolUse : refuse l'appel d'outil (ou, avec "ask", demande l'accord de l'utilisateur)."""
     print(json.dumps({
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
+            "permissionDecision": decision,
             "permissionDecisionReason": "[cadrage] " + motif,
         }
     }, ensure_ascii=False))

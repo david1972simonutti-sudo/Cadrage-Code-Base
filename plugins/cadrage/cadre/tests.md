@@ -1,13 +1,3 @@
----
-paths:
-  - "**/*.test.ts"
-  - "**/*.test.tsx"
-  - "**/*.spec.ts"
-  - "**/*.spec.tsx"
-  - "tests/**/*"
-  - "src-tauri/tests/**/*.rs"
----
-
 # Écriture des tests
 
 - Imports explicites depuis `vitest` (`describe`, `test`, `expect`, `vi`).

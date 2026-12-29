@@ -21,12 +21,12 @@
     "ask": [
       "Bash(git push *)",
       "Bash(npm install *)",
-      "Bash(cargo install *)"
+      "Bash(cargo install *)",
+      "Read({{DOSSIER_DONNEES}}/**)"
     ],
     "deny": [
       "Read(./.env)",
       "Read(./.env.*)",
-      "Read({{DOSSIER_DONNEES}}/**)",
       "Edit({{DOSSIER_DONNEES}}/**)"
     ]
   }

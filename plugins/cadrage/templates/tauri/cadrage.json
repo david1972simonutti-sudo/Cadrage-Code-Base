@@ -1,4 +1,6 @@
 {
+  "regles": ["typescript-react", "tests", "rust-tauri"],
+  "role": "",
   "donnees": {
     "dossiers": ["~/Donnees-Outils"]
   },

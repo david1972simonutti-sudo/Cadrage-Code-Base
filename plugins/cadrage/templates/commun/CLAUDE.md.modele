@@ -20,6 +20,7 @@
 - {{REGLE_PROJET_1}}
 
 ## Qualité
-Les règles générales (conduite, tests, TypeScript, Rust) sont dans `~/.claude/rules/cadrage/`.
+Le cadre global (sources, rôle, mutualisation, sécurité) est chargé par le plugin `cadrage` : ne le recopie pas ici.
+La mémoire du projet est dans `.claude/memory/`. Les personae sont dans `.claude/agents/`.
 La porte qualité refuse de terminer tant que le code modifié n'est pas couvert à 100 % (lignes et
 branches) et le projet à 80 %. Les seuils sont dans `.claude/cadrage.json` et ne se modifient qu'à la main.

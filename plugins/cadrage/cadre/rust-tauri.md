@@ -1,11 +1,3 @@
----
-paths:
-  - "src-tauri/**/*.rs"
-  - "src-tauri/Cargo.toml"
-  - "src-tauri/tauri.conf.json"
-  - "src-tauri/capabilities/**"
----
-
 # Rust et Tauri 2
 
 - `lib.rs` branche les commandes et lance l'app ; la logique vit dans `src/logique/*.rs`, en fonctions
