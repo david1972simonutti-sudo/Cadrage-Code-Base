@@ -1,0 +1,19 @@
+# {{NOM}}
+
+{{BUT_EN_UNE_PHRASE}}
+
+## Stack et commandes
+{{STACK_ET_COMMANDES, ou « dépôt documentaire, aucune application »}}
+
+## Organisation
+{{DOSSIERS_ET_ROLE}}
+
+## Pas encore décidé
+Ne pas supposer ces réponses. Si une tâche en dépend, le dire.
+- {{QUESTION_OUVERTE}}
+
+## Règles propres à ce projet
+- {{REGLE_PROJET}}
+
+Les règles communes sont dans `.claude/rules/cadrage/` : ne les recopie pas ici. Mémoire : `.claude/memory/`.
+Personae : `.claude/agents/`. Pour changer le cadrage : `/admin`.
