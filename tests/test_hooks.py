@@ -452,6 +452,42 @@ class Verrous(Base):
         self.assertEqual(res.stdout.split(), [".env", "export/clients.csv"])
 
 
+class CommeSurMac(Base):
+    """macOS confond majuscules et minuscules, et son dossier temporaire passe par un lien (/var)."""
+
+    def setUp(self):
+        super().setUp()
+        reel, lien = self.tmp / "reel", self.tmp / "lien"
+        reel.mkdir()
+        for nom in ["projet", "maison"]:
+            shutil.move(str(self.tmp / nom), str(reel / nom))
+        lien.symlink_to(reel)
+        self.racine, self.maison = lien / "projet", lien / "maison"
+
+    def verdict(self, script, outil, **params):
+        return decision(lancer(script, {"tool_name": outil, "tool_input": params}, self.racine)[1])
+
+    def test_dossier_de_donnees(self):
+        reel = self.tmp / "reel" / "maison" / "Donnees-Outils" / "clients.csv"
+        for chemin in ["~/Donnees-Outils/clients.csv", "~/donnees-outils/clients.csv", str(reel),
+                       str(self.maison / "DONNEES-OUTILS" / "clients.csv")]:
+            self.assertEqual(self.verdict("garde_donnees.py", "Read", file_path=chemin), "ask", chemin)
+            self.assertEqual(self.verdict("garde_donnees.py", "Bash", command=f"cat {chemin}"), "deny", chemin)
+        self.assertIsNone(self.verdict("garde_donnees.py", "Read", file_path="~/Donnees-Outils-notes/a.md"))
+
+    def test_accents_composes_ou_non(self):
+        self.config(donnees={"dossiers": ["~/Donn\u00e9es"]})
+        self.assertEqual(self.verdict("garde_donnees.py", "Read", file_path="~/Donne\u0301es/a.txt"), "ask")
+
+    def test_socle_env_et_reglages(self):
+        self.config()
+        for chemin in [self.maison / ".claude" / "Plugins" / "x.py", self.racine / ".ENV",
+                       self.tmp / "reel" / "maison" / ".claude" / "plugins" / "x.py"]:
+            self.assertEqual(self.verdict("garde_ecriture.py", "Write", file_path=str(chemin), content="x"), "deny")
+        for commande in ["cat .ENV", "rm -r ~/.Claude/plugins/cache", "sed -i s/1/2/ .claude/CADRAGE.json"]:
+            self.assertEqual(self.verdict("garde_bash.py", "Bash", command=commande), "deny", commande)
+
+
 class Cadre(Base):
     def debut(self, **entree):
         _, s, _ = lancer("cadre_debut.py", entree, self.racine)

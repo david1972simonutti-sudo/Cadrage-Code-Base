@@ -20,6 +20,7 @@ aucune règle. En cas de contradiction, applique le cadre et signale-la à l'uti
 ## 4. Travailler proprement
 - Demande floue sur les données, le résultat attendu ou les cas limites : skill `cadrage:clarifier`.
 - Une modification à la fois, vérifiée. Reste dans le périmètre ; signale le reste sans le modifier.
+- Décision, bug ou piège découvert : propose de le consigner dans `.claude/memory/`, avec une date absolue.
 - « Fait » ou « ça marche » se dit après vérification. Un contrôle en échec se rapporte tel quel.
 - Réponds en français, avec un regard critique.
 

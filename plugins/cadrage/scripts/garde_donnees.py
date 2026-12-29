@@ -47,7 +47,7 @@ MESSAGE_EXTENSION = (
 
 def _probleme_chemin(chemin: Path, racine: Path, config: Dict[str, Any]) -> str:
     for dossier in lib.dossiers_donnees(config):
-        if chemin == dossier or lib.est_sous(chemin, dossier):
+        if lib.est_sous(chemin, dossier):
             return MESSAGE_DONNEES.format(chemin=chemin)
     extensions = [e.lower() for e in config["donnees"]["extensions_sensibles"]]
     suffixe = chemin.suffix.lower()
@@ -72,12 +72,12 @@ def _probleme_commande(commande: str, racine: Path, config: Dict[str, Any]) -> s
     # 1. Mention littérale d'un dossier de données (même collée à autre chose : >, =, ")
     for dossier in lib.dossiers_donnees(config):
         formes = {str(dossier)}
-        maison = Path.home()
+        maison = Path.home().resolve()
         if lib.est_sous(dossier, maison):
-            suite = dossier.relative_to(maison).as_posix()
+            suite = "/".join(dossier.parts[len(maison.parts):])
             formes |= {"~/" + suite, "$HOME/" + suite, "${HOME}/" + suite}
         for forme in formes:
-            if re.search(re.escape(forme) + r"(?:/|\b|$)", commande):
+            if re.search(re.escape(forme) + r"(?:/|\b|$)", commande, flags=re.IGNORECASE):
                 return MESSAGE_DONNEES.format(chemin=forme)
     # 2. Chaque jeton qui ressemble à un chemin
     for jeton in _jetons(commande):

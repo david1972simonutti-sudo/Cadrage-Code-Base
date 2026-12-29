@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
@@ -193,7 +194,15 @@ def _glob_vers_regex(motif: str) -> "re.Pattern[str]":
     return regex
 
 
-def correspond(chemin_relatif: str, motifs: Iterable[str]) -> bool:
+def sans_casse(texte: str) -> str:
+    """Forme commune des noms que macOS confond : majuscules/minuscules et accents composés ou non."""
+    return unicodedata.normalize("NFC", texte).casefold()
+
+
+def correspond(chemin_relatif: str, motifs: Iterable[str], protection: bool = False) -> bool:
+    """protection : compare comme macOS, pour que « .ENV » soit protégé comme « .env »."""
+    if protection:
+        chemin_relatif, motifs = sans_casse(chemin_relatif), [sans_casse(m) for m in motifs]
     chemin = chemin_relatif.replace("\\", "/")
     while chemin.startswith("./"):
         chemin = chemin[2:]
@@ -209,11 +218,17 @@ def relatif(chemin: Path, racine: Path) -> Optional[str]:
 
 
 def est_sous(chemin: Path, dossier: Path) -> bool:
-    try:
-        chemin.relative_to(dossier)
+    """Vrai si `chemin` est `dossier` ou dedans, même atteint par un lien ou une autre casse (macOS)."""
+    parties, base = ([sans_casse(p) for p in x.resolve().parts] for x in (chemin, dossier))
+    if parties[:len(base)] == base:
         return True
-    except ValueError:
-        return False
+    for parent in (chemin, *chemin.parents):  # même dossier sur le disque sous un autre nom
+        try:
+            if parent.samefile(dossier):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def resoudre(chemin_brut: str, racine: Path) -> Path:
@@ -236,10 +251,10 @@ def donnee_versionnee(rel: str, config: Dict[str, Any]) -> bool:
 
 def ecriture_interdite(rel: str, config: Dict[str, Any]) -> bool:
     """Vrai si ce chemin relatif ne doit être ni écrit par Claude, ni poussé par push_controle.sh."""
-    if correspond(rel, config["chemins_toujours_permis"]):
+    if correspond(rel, config["chemins_toujours_permis"], protection=True):
         return False
     autorises = config["chemins_autorises"]
-    return correspond(rel, config["chemins_interdits"]) or bool(autorises and not correspond(rel, autorises))
+    return correspond(rel, config["chemins_interdits"], protection=True) or bool(autorises and not correspond(rel, autorises))
 
 
 # ---------------------------------------------------------------------------
